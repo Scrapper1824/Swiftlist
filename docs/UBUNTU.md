@@ -6,9 +6,7 @@ on boot, restarts itself if it crashes, and updates with the button in the Admin
 
 ## 1. Install
 
-Log in to the server over SSH and get a copy of the installer. The repo is private, so the
-easiest way is to clone it once with your own GitHub login (a
-[personal access token](https://github.com/settings/tokens) works as the password):
+Log in to the server over SSH and run:
 
 ```bash
 git clone https://github.com/Scrapper1824/Swiftlist.git ~/Swiftlist
@@ -16,20 +14,17 @@ cd ~/Swiftlist
 sudo bash scripts/install-ubuntu.sh
 ```
 
-You can also copy just `scripts/install-ubuntu.sh` to the server with `scp` and run it the same way.
+The repo is public, so no GitHub login, token or key is needed.
 
 The installer:
 
 1. Installs git, build tools (for the SQLite driver) and **Node.js 22** from Ubuntu
    (or from NodeSource on older Ubuntus that only have Node 18).
 2. Creates a `swiftlist` system user. Swiftlist never runs as root.
-3. Makes a **read-only deploy key** for that user and shows it to you. Add it at
-   [GitHub → Swiftlist → Settings → Deploy keys → Add deploy key](https://github.com/Scrapper1824/Swiftlist/settings/keys/new),
-   leave "Allow write access" unticked, then press Enter in the installer. One-click updates use
-   this key too, so the server never needs your password.
-4. Clones Swiftlist into `/opt/swiftlist`, writes `/opt/swiftlist/.env`, and builds it.
-5. Installs and starts the `swiftlist` systemd service.
-6. Opens the port in ufw if ufw is turned on.
+3. Clones the `main` branch of Swiftlist into `/opt/swiftlist` over HTTPS, writes
+   `/opt/swiftlist/.env`, and builds it.
+4. Installs and starts the `swiftlist` systemd service.
+5. Opens the port in ufw if ufw is turned on.
 
 When it finishes it prints the address, for example `http://192.168.1.50:3000`. Open it from any
 device on your network and create the admin account.
@@ -43,12 +38,12 @@ Put these in front of the command, for example `sudo PORT=8080 bash scripts/inst
 
 | Option | Default | What it does |
 |---|---|---|
-| `BRANCH` | the branch your copy is on, else `main` | Which branch to install and follow for updates |
+| `BRANCH` | `main` | Which branch to install and follow for updates |
 | `PORT` | `3000` | Port Swiftlist listens on |
 | `HOST` | empty (all network interfaces) | Use `127.0.0.1` when a reverse proxy runs on the same server |
 | `PUBLIC_URL` | `http://<server IP>:<PORT>` | Address that goes into share links |
 | `APP_DIR` | `/opt/swiftlist` | Where Swiftlist is installed |
-| `REPO_URL` | `git@github.com:Scrapper1824/Swiftlist.git` | Where to clone from |
+| `REPO_URL` | `https://github.com/Scrapper1824/Swiftlist.git` | Where to clone from. An SSH URL (`git@github.com:…`) makes the installer set up a read-only deploy key, for a private fork. |
 
 ## 2. Everyday commands
 
@@ -178,7 +173,14 @@ sudo systemctl start swiftlist
 
 ## Troubleshooting
 
-- **The installer can't reach GitHub after you added the key.** Some networks block SSH on
+- **Installed earlier from the private repo with a deploy key?** That keeps working. To switch to
+  the public HTTPS address (and delete the deploy key on GitHub afterwards):
+  ```bash
+  sudo -u swiftlist git -C /opt/swiftlist remote set-url origin https://github.com/Scrapper1824/Swiftlist.git
+  ```
+  Copies installed from the old `build/swiftlist-app` branch move onto `main` by themselves at the
+  next update.
+- **Using a deploy key (SSH `REPO_URL`) and the installer can't reach GitHub after you added it.** Some networks block SSH on
   port 22. Tell the `swiftlist` user to use GitHub's port 443 instead, then run the installer again:
   ```bash
   printf 'Host github.com\n  Hostname ssh.github.com\n  Port 443\n' | sudo -u swiftlist tee /var/lib/swiftlist/.ssh/config

@@ -75,8 +75,8 @@ function update() {
   try {
     // npm may have rewritten the lockfile locally; take the published one.
     run("git", ["checkout", "--", "package-lock.json"]);
-    // The server already worked out which remote branch to follow and fetched it.
-    run("git", ["merge", "--ff-only", "FETCH_HEAD"]);
+    // The server already worked out which remote branch to follow and fetched it into this ref.
+    run("git", ["merge", "--ff-only", "refs/swiftlist/target"]);
     status.to = run("git", ["rev-parse", "HEAD"]);
     build();
     log(`Updated ${from.slice(0, 7)} → ${status.to.slice(0, 7)}`);

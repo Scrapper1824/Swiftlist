@@ -26,7 +26,8 @@ Built with **Node.js** (Express + SQLite) and a React web app. No outside servic
 
 ## Run it
 
-You need **Node.js 20 or newer**.
+You need **Node.js 20 or newer**. Clone the repo (recommended, so one-click updates work) or
+download the [latest release](https://github.com/Scrapper1824/Swiftlist/releases/latest).
 
 ```bash
 git clone https://github.com/Scrapper1824/Swiftlist.git
@@ -50,7 +51,7 @@ sudo bash ~/Swiftlist/scripts/install-ubuntu.sh
 ```
 
 That installs Node.js, sets Swiftlist up in `/opt/swiftlist` as a systemd service that starts on
-boot, and walks you through adding a deploy key so one-click updates work. See
+boot, with one-click updates from GitHub. No GitHub login or key is needed. See
 [docs/UBUNTU.md](docs/UBUNTU.md) for the firewall, HTTPS, moving data from Windows and backups.
 
 ### Updating

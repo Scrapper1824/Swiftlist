@@ -76,33 +76,40 @@ export async function checkForUpdates(force = false): Promise<UpdateInfo> {
     return (checkCache = info);
   }
   try {
-    // Follow the branch this copy tracks; if it has none (or it was deleted after merging), follow main.
+    // Follow the branch this copy tracks. Once that branch has been merged into main (or if it
+    // was deleted, or there is none), follow main, so old installs move onto the release branch.
     const tracked = await git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]).catch(() => null);
-    const candidates = [tracked, "origin/main"].filter((x, i, a): x is string => !!x && a.indexOf(x) === i);
-    let fetched: string | null = null;
-    let lastError: Error | null = null;
-    for (const ref of candidates) {
+    const fetchInto = async (ref: string, local: string) => {
       const [remote, ...rest] = ref.split("/");
-      try {
-        // Compare against FETCH_HEAD so this works in shallow and single-branch clones too.
-        await git(["fetch", "--quiet", remote, rest.join("/")], 60_000);
-        fetched = ref;
-        break;
-      } catch (e) {
-        lastError = e as Error;
-      }
+      await git(["fetch", "--quiet", remote, `+refs/heads/${rest.join("/")}:${local}`], 60_000);
+      return git(["rev-parse", local]);
+    };
+    const mainSha = await fetchInto("origin/main", "refs/swiftlist/main").catch(() => null);
+    let trackedSha: string | null = null;
+    if (tracked && tracked !== "origin/main") trackedSha = await fetchInto(tracked, "refs/swiftlist/tracked").catch(() => null);
+    let target: string | null = null;
+    if (trackedSha) {
+      const merged = mainSha
+        ? await git(["merge-base", "--is-ancestor", trackedSha, mainSha]).then(() => true, () => false)
+        : false;
+      target = merged ? mainSha : trackedSha;
+      info.upstream = merged ? "origin/main" : tracked;
+    } else if (mainSha) {
+      target = mainSha;
+      info.upstream = "origin/main";
     }
-    if (!fetched) throw lastError ?? new Error("No remote branch to update from.");
-    info.upstream = fetched;
-    info.behind = Number(await git(["rev-list", "--count", "HEAD..FETCH_HEAD"]));
+    if (!target) throw new Error("Couldn't fetch the main branch from GitHub.");
+    // The launcher (scripts/run.mjs) fast-forwards to this ref when an update is requested.
+    await git(["update-ref", "refs/swiftlist/target", target]);
+    info.behind = Number(await git(["rev-list", "--count", `HEAD..${target}`]));
     if (info.behind > 0) {
-      const log = await git(["log", "--format=%h%x09%s", "-20", "HEAD..FETCH_HEAD"]);
+      const log = await git(["log", "--format=%h%x09%s", "--no-merges", "-20", `HEAD..${target}`]);
       info.commits = log.split("\n").filter(Boolean).map((l) => {
         const [sha, ...s] = l.split("\t");
         return { sha, subject: s.join("\t") };
       });
     }
-    const ahead = Number(await git(["rev-list", "--count", "FETCH_HEAD..HEAD"]));
+    const ahead = Number(await git(["rev-list", "--count", `${target}..HEAD`]));
     // npm sometimes rewrites package-lock.json on install; the updater resets that file itself.
     const dirty = (await git(["status", "--porcelain", "--untracked-files=no"]))
       .split("\n").filter((l) => l.trim() && !l.endsWith("package-lock.json")).join("\n");

@@ -6,15 +6,16 @@
 # What it does (safe to run again; it never touches your data or an existing .env):
 #   1. Installs git, build tools (for better-sqlite3) and Node.js 20+ if needed.
 #   2. Creates a "swiftlist" system user that runs the app.
-#   3. Clones Swiftlist into /opt/swiftlist. The repo is private, so it makes a read-only
-#      SSH deploy key and shows you where to add it on GitHub. One-click updates use it too.
+#   3. Clones Swiftlist (public, over HTTPS, no GitHub login or key needed) into /opt/swiftlist.
+#      If you point REPO_URL at a private SSH remote instead, it makes a read-only deploy key
+#      and shows you where to add it on GitHub.
 #   4. Writes /opt/swiftlist/.env, builds the app, and installs a systemd service that
 #      starts on boot, restarts on crashes and handles one-click updates.
 #   5. Opens the port in ufw if ufw is on.
 #
 # Settings (put them before the command, e.g. `sudo PORT=8080 bash scripts/install-ubuntu.sh`):
-#   REPO_URL    git URL to clone (default: git@github.com:Scrapper1824/Swiftlist.git)
-#   BRANCH      branch to install (default: the branch this script was run from, else main)
+#   REPO_URL    git URL to clone (default: https://github.com/Scrapper1824/Swiftlist.git)
+#   BRANCH      branch to install (default: main)
 #   APP_DIR     install folder (default: /opt/swiftlist)
 #   SVC_USER    user that runs Swiftlist (default: swiftlist)
 #   PORT        port to listen on (default: 3000)
@@ -23,7 +24,7 @@
 set -euo pipefail
 umask 022
 
-REPO_URL="${REPO_URL:-git@github.com:Scrapper1824/Swiftlist.git}"
+REPO_URL="${REPO_URL:-https://github.com/Scrapper1824/Swiftlist.git}"
 APP_DIR="${APP_DIR:-/opt/swiftlist}"
 SVC_USER="${SVC_USER:-swiftlist}"
 SVC_HOME="/var/lib/${SVC_USER}"
@@ -50,11 +51,8 @@ if [ -r /etc/os-release ]; then
   [ "${ID:-}" = "ubuntu" ] || warn "This is made for Ubuntu; you're on ${PRETTY_NAME:-an unknown system}. Trying anyway."
 fi
 
-# Branch: whatever the checkout this script lives in is on, so testing a branch is easy.
-if [ -z "${BRANCH:-}" ]; then
-  BRANCH="$(git -c safe.directory='*' -C "$SRC_DIR" symbolic-ref --short -q HEAD 2>/dev/null || true)"
-  BRANCH="${BRANCH:-main}"
-fi
+# Branch: main (the release branch) unless BRANCH is set, e.g. to test a pull request.
+BRANCH="${BRANCH:-main}"
 
 # ---------------------------------------------------------------------------------------------
 step "Installing system packages"
