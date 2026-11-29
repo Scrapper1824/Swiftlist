@@ -2,9 +2,9 @@ import crypto from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
 import {
-  createSession, destroySession, hashPassword, randomToken, rateLimit, requireUser, resetUrl, sha256, verifyPassword,
+  createSession, destroySession, hashPassword, randomToken, rateLimit, requireUser, resetUrl, sha256, toPublicUser, verifyPassword,
 } from "../auth.js";
-import { db, type User } from "../db.js";
+import { db, userCount, type User } from "../db.js";
 import { sendPasswordReset } from "../mail.js";
 
 export const authRouter = Router();
@@ -18,15 +18,39 @@ authRouter.get("/me", (req, res) => {
   res.json({ user: req.user ?? null });
 });
 
-authRouter.post("/auth/signup", limiter, async (req, res) => {
-  const body = z.object({ email, password, displayName }).parse(req.body);
-  const exists = db.prepare("SELECT 1 FROM users WHERE email = ?").get(body.email);
-  if (exists) return void res.status(409).json({ error: "An account with that email already exists." });
+/** Tells the web app whether this is a fresh install that still needs its admin account. */
+authRouter.get("/setup", (_req, res) => {
+  res.json({ needsSetup: userCount() === 0 });
+});
+
+async function createUser(body: { email: string; password: string; displayName: string }, isAdmin: boolean) {
   const id = crypto.randomUUID();
-  db.prepare("INSERT INTO users (id, email, password_hash, display_name, created_at) VALUES (?, ?, ?, ?, ?)")
-    .run(id, body.email, await hashPassword(body.password), body.displayName, Date.now());
-  createSession(res, req, id);
-  res.status(201).json({ user: { id, email: body.email, displayName: body.displayName } });
+  const hash = await hashPassword(body.password);
+  // Check and insert in one transaction so two first-run requests can't both become admin.
+  return db.transaction(() => {
+    if (db.prepare("SELECT 1 FROM users WHERE email = ?").get(body.email)) return { error: "An account with that email already exists." };
+    if (isAdmin && userCount() > 0) return { error: "Swiftlist is already set up. Sign in instead." };
+    db.prepare("INSERT INTO users (id, email, password_hash, display_name, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(id, body.email, hash, body.displayName, isAdmin ? 1 : 0, Date.now());
+    return { user: toPublicUser(db.prepare("SELECT * FROM users WHERE id = ?").get(id) as User) };
+  })();
+}
+
+authRouter.post("/setup", limiter, async (req, res) => {
+  const body = z.object({ email, password, displayName }).parse(req.body);
+  const r = await createUser(body, true);
+  if ("error" in r) return void res.status(409).json({ error: r.error });
+  createSession(res, req, r.user.id);
+  res.status(201).json({ user: r.user });
+});
+
+authRouter.post("/auth/signup", limiter, async (req, res) => {
+  if (userCount() === 0) return void res.status(409).json({ error: "Finish setting up Swiftlist first.", needsSetup: true });
+  const body = z.object({ email, password, displayName }).parse(req.body);
+  const r = await createUser(body, false);
+  if ("error" in r) return void res.status(409).json({ error: r.error });
+  createSession(res, req, r.user.id);
+  res.status(201).json({ user: r.user });
 });
 
 authRouter.post("/auth/login", limiter, async (req, res) => {
@@ -36,7 +60,7 @@ authRouter.post("/auth/login", limiter, async (req, res) => {
   const ok = user ? await verifyPassword(body.password, user.password_hash) : (await hashPassword(body.password), false);
   if (!user || !ok) return void res.status(401).json({ error: "That email and password don't match." });
   createSession(res, req, user.id);
-  res.json({ user: { id: user.id, email: user.email, displayName: user.display_name } });
+  res.json({ user: toPublicUser(user) });
 });
 
 authRouter.post("/auth/logout", (req, res) => {

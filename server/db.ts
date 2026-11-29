@@ -87,7 +87,14 @@ const migrations: string[] = [
   );
   CREATE INDEX price_history_item ON price_history(item_id, checked_at);
   `,
+  // v2: admin accounts. The oldest existing user becomes the admin.
+  `
+  ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0;
+  UPDATE users SET is_admin = 1 WHERE id = (SELECT id FROM users ORDER BY created_at LIMIT 1);
+  `,
 ];
+
+export const userCount = () => (db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n;
 
 export function migrate() {
   const current = db.pragma("user_version", { simple: true }) as number;
@@ -99,7 +106,7 @@ export function migrate() {
   }
 }
 
-export type User = { id: string; email: string; display_name: string; password_hash: string; created_at: number };
+export type User = { id: string; email: string; display_name: string; password_hash: string; is_admin: number; created_at: number };
 export type List = {
   id: string; owner_id: string; title: string; description: string; emoji: string;
   created_at: number; updated_at: number;

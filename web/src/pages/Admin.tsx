@@ -1,0 +1,187 @@
+import { AnimatePresence, motion } from "framer-motion";
+import { CheckCircle2, CircleAlert, Crown, Download, GitCommitHorizontal, RefreshCw, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Navigate } from "react-router-dom";
+import { toast } from "sonner";
+import { AppShell, PageFade } from "../components/AppShell";
+import { Fox } from "../components/Fox";
+import { Button, Pill } from "../components/ui";
+import { api, type UpdateInfo } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { timeAgo } from "../lib/format";
+import { setCachedUpdate } from "../lib/updates";
+
+type AdminUser = { id: string; email: string; displayName: string; isAdmin: boolean; createdAt: number; listCount: number };
+
+async function waitForRestart(fromSha: string | null): Promise<string | null> {
+  const started = Date.now();
+  let sawDown = false;
+  while (Date.now() - started < 15 * 60_000) {
+    await new Promise((r) => setTimeout(r, 2000));
+    try {
+      const r = await fetch("/api/health", { cache: "no-store" });
+      if (!r.ok) { sawDown = true; continue; }
+      const { version } = (await r.json()) as { version: string | null };
+      if (sawDown || version !== fromSha) return version;
+    } catch {
+      sawDown = true;
+    }
+  }
+  throw new Error("Swiftlist didn't come back. Check the window where it's running.");
+}
+
+function UpdatingOverlay() {
+  return (
+    <motion.div className="fixed inset-0 z-[60] grid place-items-center bg-bg/90 px-6 text-center"
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <div className="flex max-w-sm flex-col items-center">
+        <Fox size={96} perk />
+        <h2 className="mt-5 font-display text-2xl font-semibold">Updating Swiftlist…</h2>
+        <p className="mt-2 text-muted">The fox is fetching the newest version and rebuilding. This usually takes a minute or two. The page reloads by itself when it's done.</p>
+        <div className="mt-6 h-1.5 w-56 overflow-hidden rounded-full bg-pink-soft">
+          <motion.div className="h-full w-1/3 rounded-full bg-gradient-to-r from-pink to-fox"
+            animate={{ x: ["-100%", "300%"] }} transition={{ duration: 1.4, repeat: Infinity, ease: "easeInOut" }} />
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+export function AdminPage() {
+  const { user } = useAuth();
+  const [info, setInfo] = useState<UpdateInfo | null>(null);
+  const [users, setUsers] = useState<AdminUser[] | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [updating, setUpdating] = useState(false);
+
+  async function check(force = false) {
+    setChecking(true);
+    try {
+      const r = await api<UpdateInfo>(`/admin/update${force ? "?refresh=1" : ""}`);
+      setInfo(r);
+      setCachedUpdate(r);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!user?.isAdmin) return;
+    check();
+    api<{ users: AdminUser[] }>("/admin/users").then((r) => setUsers(r.users)).catch(() => {});
+  }, [user?.isAdmin]);
+
+  if (user && !user.isAdmin) return <Navigate to="/lists" replace />;
+
+  async function update() {
+    setUpdating(true);
+    try {
+      const { from } = await api<{ from: string }>("/admin/update", { method: "POST", body: {} });
+      await waitForRestart(from);
+      const after = await api<UpdateInfo>("/admin/update?refresh=1");
+      if (after.lastUpdate?.state === "failed") {
+        toast.error(`The update didn't work, so Swiftlist went back to the previous version. ${after.lastUpdate.error ?? ""}`);
+        setUpdating(false);
+        setInfo(after);
+        return;
+      }
+      try { sessionStorage.setItem("swiftlist-updated", "1"); } catch { /* ignore */ }
+      location.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+      setUpdating(false);
+    }
+  }
+
+  const upToDate = info && info.behind === 0 && !info.reason;
+
+  return (
+    <AppShell>
+      <PageFade>
+        <div className="mx-auto max-w-2xl space-y-6">
+          <div>
+            <p className="flex items-center gap-1.5 text-sm font-medium text-pink-strong"><Crown className="size-4" /> Admin</p>
+            <h1 className="mt-1 font-display text-3xl font-semibold">Your Swiftlist</h1>
+          </div>
+
+          <section className="rounded-3xl border border-line bg-surface p-6 shadow-card">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h2 className="font-display text-lg font-semibold">Updates</h2>
+                <p className="mt-1 text-sm text-muted">
+                  {info?.current.shortSha ? (
+                    <>Running version <code className="rounded bg-surface-2 px-1.5 py-0.5">{info.current.shortSha}</code>
+                      {info.current.date && <> from {timeAgo(new Date(info.current.date).getTime())}</>}
+                      {info.current.branch && <> on <code className="rounded bg-surface-2 px-1.5 py-0.5">{info.current.branch}</code></>}</>
+                  ) : info ? "Version unknown" : "Checking…"}
+                </p>
+              </div>
+              <Button variant="secondary" size="sm" onClick={() => check(true)} loading={checking}>
+                {!checking && <RefreshCw className="size-4" />} Check now
+              </Button>
+            </div>
+
+            <div className="mt-5">
+              {!info ? (
+                <div className="skeleton h-20 rounded-2xl" />
+              ) : info.behind > 0 ? (
+                <div className="rounded-2xl border border-pink/40 bg-pink-soft/40 p-4">
+                  <div className="flex items-center gap-2 font-medium">
+                    <Sparkles className="size-5 text-pink" /> {info.behind} {info.behind === 1 ? "update is" : "updates are"} ready
+                  </div>
+                  <ul className="mt-3 space-y-1.5 text-sm">
+                    {info.commits.map((c) => (
+                      <li key={c.sha} className="flex gap-2">
+                        <GitCommitHorizontal className="mt-0.5 size-4 shrink-0 text-muted" />
+                        <span>{c.subject}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {info.reason ? (
+                    <p className="mt-4 flex gap-2 text-sm text-fox"><CircleAlert className="mt-0.5 size-4 shrink-0" />{info.reason}</p>
+                  ) : (
+                    <Button size="lg" className="mt-4" onClick={update} loading={updating}>
+                      {!updating && <Download className="size-5" />} Update Swiftlist
+                    </Button>
+                  )}
+                </div>
+              ) : upToDate ? (
+                <div className="flex items-center gap-3 rounded-2xl bg-surface-2 p-4 text-sm">
+                  <CheckCircle2 className="size-5 text-pink" />
+                  <span>You're on the newest version. Last checked {timeAgo(info.checkedAt)}.</span>
+                </div>
+              ) : (
+                <p className="flex gap-2 rounded-2xl bg-surface-2 p-4 text-sm text-muted"><CircleAlert className="mt-0.5 size-4 shrink-0 text-fox" />{info.reason}</p>
+              )}
+              {info?.lastUpdate?.state === "failed" && (
+                <p className="mt-3 text-sm text-fox">The last update attempt failed and was rolled back: {info.lastUpdate.error}</p>
+              )}
+            </div>
+          </section>
+
+          <section className="rounded-3xl border border-line bg-surface p-6 shadow-card">
+            <h2 className="font-display text-lg font-semibold">People</h2>
+            <p className="mt-1 text-sm text-muted">Everyone with an account on this Swiftlist.</p>
+            <ul className="mt-4 divide-y divide-line">
+              {(users ?? []).map((u) => (
+                <li key={u.id} className="flex items-center gap-3 py-3">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-pink to-fox text-sm font-semibold text-white">
+                    {u.displayName.slice(0, 1).toUpperCase()}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 font-medium">{u.displayName}{u.isAdmin && <Pill className="bg-pink-soft text-pink-strong">Admin</Pill>}</div>
+                    <div className="truncate text-sm text-muted">{u.email}</div>
+                  </div>
+                  <span className="text-sm text-muted">{u.listCount} {u.listCount === 1 ? "list" : "lists"}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      </PageFade>
+      <AnimatePresence>{updating && <UpdatingOverlay />}</AnimatePresence>
+    </AppShell>
+  );
+}

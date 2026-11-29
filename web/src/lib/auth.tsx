@@ -4,6 +4,8 @@ import { api, type User } from "./api";
 type AuthState = {
   user: User | null;
   loading: boolean;
+  needsSetup: boolean;
+  setNeedsSetup: (v: boolean) => void;
   setUser: (u: User | null) => void;
   logout: () => Promise<void>;
 };
@@ -13,9 +15,13 @@ const AuthContext = createContext<AuthState>(null!);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [needsSetup, setNeedsSetup] = useState(false);
 
   useEffect(() => {
-    api<{ user: User | null }>("/me").then((r) => setUser(r.user)).catch(() => setUser(null)).finally(() => setLoading(false));
+    Promise.all([
+      api<{ user: User | null }>("/me").then((r) => setUser(r.user)).catch(() => setUser(null)),
+      api<{ needsSetup: boolean }>("/setup").then((r) => setNeedsSetup(r.needsSetup)).catch(() => {}),
+    ]).finally(() => setLoading(false));
   }, []);
 
   const logout = useCallback(async () => {
@@ -23,7 +29,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  return <AuthContext.Provider value={{ user, loading, setUser, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, needsSetup, setNeedsSetup, setUser, logout }}>{children}</AuthContext.Provider>;
 }
 
 export const useAuth = () => useContext(AuthContext);

@@ -14,7 +14,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   return data as T;
 }
 
-export type User = { id: string; email: string; displayName: string };
+export type User = { id: string; email: string; displayName: string; isAdmin: boolean };
 export type List = { id: string; title: string; description: string; emoji: string; createdAt: number; updatedAt: number };
 export type ListSummary = List & { itemCount: number; previews: string[] };
 export type SharedSummary = ListSummary & { ownerName: string; token: string };
@@ -27,3 +27,9 @@ export type Item = {
 export type Share = { id: string; role: "viewer" | "claimer"; token: string; url: string; createdAt: number };
 export type Claim = { userId: string; name: string; quantity: number };
 export type Presence = { viewers: string[]; guests: number };
+export type UpdateInfo = {
+  current: { sha: string | null; shortSha: string | null; date: string | null; branch: string | null };
+  upstream: string | null; behind: number; commits: { sha: string; subject: string }[]; checkedAt: number;
+  canUpdate: boolean; reason: string | null;
+  lastUpdate: { state: "ok" | "failed"; from: string; to: string; error?: string; finishedAt: number } | null;
+};

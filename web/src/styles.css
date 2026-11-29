@@ -51,6 +51,7 @@
 }
 
 html, body { background: var(--bg); color: var(--ink); }
+html { scrollbar-gutter: stable; }
 body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; min-height: 100dvh; }
 ::selection { background: var(--pink-soft); color: var(--ink); }
 :focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }

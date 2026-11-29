@@ -50,9 +50,10 @@ export function destroySession(req: Request, res: Response) {
   res.clearCookie(SESSION_COOKIE, { path: "/" });
 }
 
-export type PublicUser = { id: string; email: string; displayName: string };
-export const toPublicUser = (u: Pick<User, "id" | "email" | "display_name">): PublicUser =>
-  ({ id: u.id, email: u.email, displayName: u.display_name });
+export type PublicUser = { id: string; email: string; displayName: string; isAdmin: boolean };
+type UserRow = Pick<User, "id" | "email" | "display_name" | "is_admin">;
+export const toPublicUser = (u: UserRow): PublicUser =>
+  ({ id: u.id, email: u.email, displayName: u.display_name, isAdmin: u.is_admin === 1 });
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -66,11 +67,17 @@ export function loadUser(req: Request, _res: Response, next: NextFunction) {
   const token = req.cookies?.[SESSION_COOKIE];
   if (token) {
     const row = db.prepare(
-      `SELECT u.id, u.email, u.display_name FROM sessions s JOIN users u ON u.id = s.user_id
+      `SELECT u.id, u.email, u.display_name, u.is_admin FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.id_hash = ? AND s.expires_at > ?`,
-    ).get(sha256(token), Date.now()) as Pick<User, "id" | "email" | "display_name"> | undefined;
+    ).get(sha256(token), Date.now()) as UserRow | undefined;
     if (row) req.user = toPublicUser(row);
   }
+  next();
+}
+
+export function requireAdmin(req: Request, res: Response, next: NextFunction) {
+  if (!req.user) return void res.status(401).json({ error: "Please sign in." });
+  if (!req.user.isAdmin) return void res.status(403).json({ error: "Only the admin can do that." });
   next();
 }
 

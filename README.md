@@ -33,12 +33,24 @@ git clone https://github.com/Scrapper1824/Swiftlist.git
 cd Swiftlist
 npm install
 cp .env.example .env      # then edit PUBLIC_URL etc.
-npm run build
-npm start                 # http://localhost:3000
+npm start                 # builds on first run, then http://localhost:3000
 ```
+
+The first time you open it, Swiftlist asks you to **create the admin account**. Everyone who signs
+up after that is a normal user.
 
 Everything Swiftlist stores lives in `data/` (the SQLite database and cached product images).
 Back up that folder to back up everything.
+
+### Updating
+
+Open **Admin** from your account menu (a dot on your avatar means an update is ready) and press
+**Update Swiftlist**. It pulls the newest version from GitHub, reinstalls, rebuilds and restarts
+by itself, and the page reloads when it's back. If anything fails, it goes back to the version
+you had. One-click updates need Swiftlist started with `npm start` from a `git clone`.
+The update log is in `data/update.log`.
+
+You can always update by hand too: stop it, run `git pull`, then `npm start` again.
 
 ### With Docker
 
@@ -46,7 +58,8 @@ Back up that folder to back up everything.
 docker compose up -d --build
 ```
 
-Data is kept in `./data` next to the compose file.
+Data is kept in `./data` next to the compose file. In Docker, update with
+`git pull && docker compose up -d --build` (the in-app updater is for `npm start` installs).
 
 ### Develop
 

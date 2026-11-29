@@ -72,7 +72,7 @@ export function NewListSheet({ open, onClose, onCreated }: { open: boolean; onCl
   return (
     <Sheet open={open} onClose={onClose} title="New list">
       <form onSubmit={submit} className="space-y-4">
-        <Field label="Name"><Input required maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Birthday 2027" autoFocus /></Field>
+        <Field label="Name"><Input required maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Birthday 2027" data-autofocus /></Field>
         <Field label="Description" hint="Optional">
           <Textarea rows={2} maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Sizes, favourite colours, anything that helps" />
         </Field>
