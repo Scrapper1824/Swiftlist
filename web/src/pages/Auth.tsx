@@ -200,3 +200,43 @@ export function ResetPage() {
     </AuthLayout>
   );
 }
+
+export function SetupPage() {
+  const { needsSetup, setNeedsSetup, setUser } = useAuth();
+  const nav = useNavigate();
+  const [form, setForm] = useState({ displayName: "", email: "", password: "" });
+  const [busy, setBusy] = useState(false);
+  if (!needsSetup) return <Navigate to="/lists" replace />;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const r = await api<{ user: User }>("/setup", { body: form });
+      setUser(r.user);
+      setNeedsSetup(false);
+      toast.success("You're the admin. Welcome to your own Swiftlist!", { icon: "🦊" });
+      nav("/lists", { replace: true });
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
+  return (
+    <AuthLayout title="Set up Swiftlist" subtitle="Create the admin account. It can update Swiftlist and see who has joined.">
+      <div className="mb-6 flex items-center gap-3 rounded-2xl bg-pink-soft/60 p-3 text-sm">
+        <span className="text-xl">👑</span>
+        <span>This is a fresh install. The first account you make here becomes the admin.</span>
+      </div>
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Your name"><Input autoComplete="name" required value={form.displayName} onChange={set("displayName")} autoFocus /></Field>
+        <Field label="Email"><Input type="email" autoComplete="email" required value={form.email} onChange={set("email")} /></Field>
+        <Field label="Password" hint="8+ characters"><Input type="password" autoComplete="new-password" minLength={8} required value={form.password} onChange={set("password")} /></Field>
+        <Button type="submit" size="lg" className="w-full" loading={busy}>Create admin account</Button>
+      </form>
+    </AuthLayout>
+  );
+}

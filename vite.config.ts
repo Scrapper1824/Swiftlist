@@ -5,7 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 export default defineConfig({
   root: "web",
   plugins: [react(), tailwindcss()],
-  build: { outDir: "../dist/web", emptyOutDir: true },
+  build: { outDir: "../dist/web", emptyOutDir: true, chunkSizeWarningLimit: 800 },
   server: {
     port: 5173,
     proxy: {

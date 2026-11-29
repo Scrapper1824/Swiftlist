@@ -9,9 +9,10 @@
   "scripts": {
     "dev": "concurrently -n api,web -c magenta,yellow \"tsx watch server/index.ts\" \"vite\"",
     "build": "vite build && tsc -p tsconfig.server.json",
-    "start": "node dist/server/index.js",
+    "start": "node scripts/run.mjs",
     "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.web.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "start:server": "node dist/server/index.js"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

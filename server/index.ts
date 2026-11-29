@@ -7,9 +7,11 @@ import { ZodError } from "zod";
 import { cleanupExpired, csrfGuard, loadUser } from "./auth.js";
 import { config, imagesDir } from "./config.js";
 import { migrate } from "./db.js";
+import { adminRouter } from "./routes/admin.js";
 import { authRouter } from "./routes/auth.js";
 import { listsRouter } from "./routes/lists.js";
 import { sharedRouter } from "./routes/shared.js";
+import { getVersion } from "./updater.js";
 
 migrate();
 cleanupExpired();
@@ -29,9 +31,10 @@ app.use((_req, res, next) => {
 app.use("/images", express.static(imagesDir, { maxAge: "365d", immutable: true, fallthrough: false }));
 
 app.use("/api", express.json({ limit: "100kb" }), cookieParser(), loadUser, csrfGuard);
-app.get("/api/health", (_req, res) => void res.json({ ok: true }));
+app.get("/api/health", async (_req, res) => void res.json({ ok: true, version: (await getVersion()).sha }));
 app.use("/api", authRouter);
 app.use("/api", sharedRouter);
+app.use("/api", adminRouter);
 app.use("/api", listsRouter);
 app.use("/api", (_req, res) => void res.status(404).json({ error: "Not found." }));
 

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Loader2, X } from "lucide-react";
-import { forwardRef, useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { forwardRef, useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "ghost" | "danger";
@@ -61,19 +61,27 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
   );
 }
 
-/** Bottom sheet on phones, centred dialog on larger screens. */
+const EASE_OUT = [0.32, 0.72, 0, 1] as const;
+
+/**
+ * Bottom sheet on phones, centred dialog on larger screens.
+ * Animates only transform and opacity (GPU-friendly) and focuses the field
+ * marked `data-autofocus` after the open animation, so the keyboard and
+ * focus scrolling never fight the animation.
+ */
 export function Sheet({ open, onClose, title, children, wide }: {
   open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean;
 }) {
+  const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const prev = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
+      document.documentElement.style.overflow = prev;
     };
   }, [open, onClose]);
 
@@ -81,12 +89,21 @@ export function Sheet({ open, onClose, title, children, wide }: {
     <AnimatePresence>
       {open && (
         <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label={title}>
-          <motion.div className="absolute inset-0 bg-[#1f1720]/40 backdrop-blur-sm" onClick={onClose}
-            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
+          <motion.div className="absolute inset-0 bg-[#1f1720]/45" onClick={onClose}
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: "linear" }} style={{ willChange: "opacity" }} />
           <motion.div
-            className={`relative w-full ${wide ? "sm:max-w-2xl" : "sm:max-w-md"} max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-surface p-5 sm:p-6 shadow-lift`}
-            initial={{ y: 40, opacity: 0, scale: 0.98 }} animate={{ y: 0, opacity: 1, scale: 1 }} exit={{ y: 40, opacity: 0, scale: 0.98 }}
-            transition={{ type: "spring", stiffness: 420, damping: 34 }}
+            ref={panel}
+            className={`relative w-full ${wide ? "sm:max-w-2xl" : "sm:max-w-md"} max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-3xl sm:rounded-3xl bg-surface p-5 sm:p-6 shadow-lift`}
+            initial={{ y: 28, opacity: 0, scale: 0.985 }}
+            animate={{ y: 0, opacity: 1, scale: 1, transition: { duration: 0.26, ease: EASE_OUT } }}
+            exit={{ y: 20, opacity: 0, scale: 0.985, transition: { duration: 0.16, ease: "easeIn" } }}
+            style={{ willChange: "transform, opacity" }}
+            onAnimationComplete={(def) => {
+              if (def === "exit" || (typeof def === "object" && def && "opacity" in def && (def as { opacity: number }).opacity === 0)) return;
+              const el = panel.current?.querySelector<HTMLElement>("[data-autofocus]");
+              if (el && !panel.current?.contains(document.activeElement)) el.focus({ preventScroll: true });
+            }}
           >
             <div className="mx-auto -mt-2 mb-3 h-1 w-10 rounded-full bg-line sm:hidden" />
             <div className="mb-4 flex items-center justify-between gap-4">

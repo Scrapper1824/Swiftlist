@@ -1,9 +1,11 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { LogOut, Monitor, Moon, Settings, Sun } from "lucide-react";
+import { Crown, LogOut, Monitor, Moon, Settings, Sun } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { useAuth } from "../lib/auth";
 import { getTheme, setTheme, type Theme } from "../lib/theme";
+import { useUpdateAvailable } from "../lib/updates";
 import { Wordmark } from "./Fox";
 
 export function ThemeSwitch() {
@@ -28,6 +30,15 @@ function UserMenu() {
   const nav = useNavigate();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const hasUpdate = useUpdateAvailable(!!user?.isAdmin);
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem("swiftlist-updated")) {
+        sessionStorage.removeItem("swiftlist-updated");
+        toast.success("Swiftlist is updated to the newest version.", { icon: "🦊" });
+      }
+    } catch { /* ignore */ }
+  }, []);
   useEffect(() => {
     const close = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
     document.addEventListener("mousedown", close);
@@ -38,8 +49,9 @@ function UserMenu() {
   return (
     <div className="relative" ref={ref}>
       <button onClick={() => setOpen((o) => !o)} aria-label="Account menu"
-        className="grid size-10 place-items-center rounded-full bg-gradient-to-br from-pink to-fox font-semibold text-white shadow-card transition hover:scale-105">
+        className="relative grid size-10 place-items-center rounded-full bg-gradient-to-br from-pink to-fox font-semibold text-white shadow-card transition hover:scale-105">
         {initials}
+        {hasUpdate && <span className="absolute right-0 top-0 size-3 rounded-full border-2 border-bg bg-fox" aria-label="Update available" />}
       </button>
       <AnimatePresence>
         {open && (
@@ -51,6 +63,12 @@ function UserMenu() {
               <div className="truncate text-sm text-muted">{user.email}</div>
             </div>
             <div className="px-2 py-2"><ThemeSwitch /></div>
+            {user.isAdmin && (
+              <Link to="/admin" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm hover:bg-surface-2">
+                <Crown className="size-4 text-muted" /> Admin
+                {hasUpdate && <span className="ml-auto rounded-full bg-fox-soft px-2 py-0.5 text-xs font-medium text-fox">Update</span>}
+              </Link>
+            )}
             <Link to="/settings" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm hover:bg-surface-2">
               <Settings className="size-4 text-muted" /> Settings
             </Link>
