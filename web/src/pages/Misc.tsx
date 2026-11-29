@@ -21,10 +21,10 @@ export function LandingPage() {
   if (!loading && user) return <Navigate to="/lists" replace />;
   return (
     <AppShell>
-      <section className="grid items-center gap-10 py-6 lg:grid-cols-[1.1fr_1fr] lg:py-16">
+      <section className="grid grid-cols-1 items-center gap-10 py-6 lg:grid-cols-[1.1fr_1fr] lg:py-16">
         <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
           <span className="inline-flex items-center gap-2 rounded-full bg-pink-soft px-3 py-1 text-sm font-medium text-pink-strong">🦊 Wishlists, but quick like a fox</span>
-          <h1 className="mt-5 font-display text-5xl font-semibold leading-[1.05] tracking-tight sm:text-6xl">
+          <h1 className="mt-5 font-display text-[2.6rem] font-semibold leading-[1.05] tracking-tight min-[400px]:text-5xl sm:text-6xl">
             Wish for it.<br /><span className="bg-gradient-to-r from-pink to-fox bg-clip-text text-transparent">Swiftlist</span> does the rest.
           </h1>
           <p className="mt-5 max-w-lg text-lg text-muted">
@@ -36,7 +36,7 @@ export function LandingPage() {
           </div>
         </motion.div>
         <motion.div className="relative mx-auto w-full max-w-md" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.1, duration: 0.5 }}>
-          <div className="absolute -inset-6 rounded-[3rem] bg-gradient-to-br from-pink/25 to-fox/20 blur-2xl" />
+          <div className="absolute -inset-x-2 -inset-y-6 rounded-[3rem] sm:-inset-6 bg-gradient-to-br from-pink/25 to-fox/20 blur-2xl" />
           <div className="relative space-y-3 rounded-[2rem] border border-line bg-surface p-4 shadow-lift">
             {[
               ["🎧", "Wireless headphones", "$249", "Must have", "Black please!"],
@@ -56,7 +56,7 @@ export function LandingPage() {
             <div className="flex items-center gap-2 px-1 pt-1 text-sm text-muted">
               <span className="size-2 animate-pulse rounded-full bg-pink" /> Mom is viewing
             </div>
-            <Fox size={64} className="absolute -right-5 -top-7 rotate-12 drop-shadow-lg" />
+            <Fox size={64} className="absolute -right-2 -top-7 rotate-12 sm:-right-5 drop-shadow-lg" />
           </div>
         </motion.div>
       </section>

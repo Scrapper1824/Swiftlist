@@ -14,7 +14,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   const base =
     "inline-flex items-center justify-center gap-2 rounded-full font-medium transition-all duration-200 " +
     "active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none select-none whitespace-nowrap";
-  const sizes = { sm: "h-8 px-3 text-sm", md: "h-10 px-4 text-sm", lg: "h-12 px-6 text-base" };
+  const sizes = { sm: "h-9 px-3.5 text-sm sm:h-8 sm:px-3", md: "h-10 px-4 text-sm", lg: "h-12 px-6 text-base" };
   const variants = {
     primary: "bg-pink text-white shadow-[0_6px_20px_-6px_rgb(236_72_153/0.6)] hover:bg-pink-strong hover:shadow-[0_10px_24px_-8px_rgb(236_72_153/0.7)] dark:text-[#1f1720]",
     secondary: "bg-surface text-ink border border-line hover:border-pink/40 hover:bg-surface-2",
@@ -94,7 +94,7 @@ export function Sheet({ open, onClose, title, children, wide }: {
             transition={{ duration: 0.2, ease: "linear" }} style={{ willChange: "opacity" }} />
           <motion.div
             ref={panel}
-            className={`relative w-full ${wide ? "sm:max-w-2xl" : "sm:max-w-md"} max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-3xl sm:rounded-3xl bg-surface p-5 sm:p-6 shadow-lift`}
+            className={`relative w-full ${wide ? "sm:max-w-2xl" : "sm:max-w-md"} max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-3xl sm:rounded-3xl bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-6 shadow-lift`}
             initial={{ y: 28, opacity: 0, scale: 0.985 }}
             animate={{ y: 0, opacity: 1, scale: 1, transition: { duration: 0.26, ease: EASE_OUT } }}
             exit={{ y: 20, opacity: 0, scale: 0.985, transition: { duration: 0.16, ease: "easeIn" } }}

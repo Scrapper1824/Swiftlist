@@ -93,7 +93,7 @@ function AddItemBar({ listId, onAdded }: { listId: string; onAdded: (i: Item) =>
             setTimeout(() => inputRef.current?.form?.requestSubmit(), 0);
           }
         }}
-        placeholder="Paste a link to anything you want…"
+        placeholder="Paste a link or name a wish…"
         className="h-11 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted/70"
         aria-label="Product link or item name"
       />
@@ -130,7 +130,7 @@ function EditListSheet({ list, open, onClose, onSaved, onDeleted }: {
       <form onSubmit={save} className="space-y-4">
         <Field label="Name"><Input required maxLength={80} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
         <Field label="Description" hint="Optional"><Textarea rows={2} maxLength={500} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
-        <div className="grid grid-cols-8 gap-1.5">
+        <div className="grid grid-cols-6 gap-1.5 min-[400px]:grid-cols-8">
           {EMOJIS.map((em) => (
             <button type="button" key={em} onClick={() => setF({ ...f, emoji: em })}
               className={`grid aspect-square place-items-center rounded-xl text-xl transition ${f.emoji === em ? "bg-pink-soft ring-2 ring-pink" : "hover:bg-surface-2"}`}>{em}</button>
@@ -225,22 +225,22 @@ export function ListPage() {
   return (
     <AppShell right={<Button variant="secondary" onClick={() => setSharing(true)}><Share2 className="size-4" /> Share</Button>}>
       <PageFade>
-        <Link to="/lists" className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> All lists</Link>
-        <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-4">
-            <motion.span layoutId={`emoji-${list.id}`} className="grid size-16 shrink-0 place-items-center rounded-3xl bg-gradient-to-br from-pink-soft to-fox-soft text-4xl shadow-card">
+        <Link to="/lists" className="-my-2 inline-flex items-center gap-1 py-2 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> All lists</Link>
+        <div className="mt-3 flex items-start justify-between gap-2 sm:gap-4">
+          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+            <motion.span layoutId={`emoji-${list.id}`} className="grid size-14 shrink-0 place-items-center rounded-3xl bg-gradient-to-br from-pink-soft to-fox-soft text-3xl shadow-card sm:size-16 sm:text-4xl">
               {list.emoji}
             </motion.span>
             <div className="min-w-0">
-              <h1 className="truncate font-display text-3xl font-semibold tracking-tight sm:text-4xl">{list.title}</h1>
+              <h1 className="line-clamp-2 break-words font-display text-2xl font-semibold leading-tight tracking-tight sm:truncate sm:text-4xl">{list.title}</h1>
               <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span className="text-sm text-muted">{items.length} {items.length === 1 ? "item" : "items"}{total ? ` · about ${total}` : ""}</span>
                 <PresenceBadge presence={presence} live={live} />
               </div>
             </div>
           </div>
-          <div className="flex gap-2">
-            <Button variant="ghost" onClick={() => setSettings(true)} aria-label="List settings"><MoreHorizontal className="size-5" /></Button>
+          <div className="flex shrink-0 gap-2">
+            <Button variant="ghost" className="-mr-2 size-11 px-0 sm:mr-0" onClick={() => setSettings(true)} aria-label="List settings"><MoreHorizontal className="size-5" /></Button>
           </div>
         </div>
         {list.description && <p className="mt-4 max-w-2xl text-muted">{list.description}</p>}
@@ -249,10 +249,10 @@ export function ListPage() {
 
         {items.length > 0 && (
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex gap-1 overflow-x-auto rounded-full bg-surface-2 p-1 text-sm">
+            <div className="no-scrollbar -mx-1 flex max-w-full gap-1 overflow-x-auto rounded-full bg-surface-2 p-1 text-sm sm:mx-0">
               {SORTS.map(([k, label]) => (
                 <button key={k} onClick={() => { setSort(k); setReordering(false); }}
-                  className={`relative h-8 shrink-0 rounded-full px-3 font-medium transition ${sort === k ? "text-ink" : "text-muted hover:text-ink"}`}>
+                  className={`relative h-9 shrink-0 rounded-full px-3.5 font-medium transition ${sort === k ? "text-ink" : "text-muted hover:text-ink"}`}>
                   {sort === k && <motion.span layoutId="sort-pill" className="absolute inset-0 rounded-full bg-surface shadow-card" />}
                   <span className="relative">{label}</span>
                 </button>
@@ -290,7 +290,7 @@ export function ListPage() {
               ))}
             </Reorder.Group>
           ) : (
-            <motion.div layout className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <motion.div layout className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
               <AnimatePresence mode="popLayout">
                 {sorted.map((item) => (
                   <ItemCard key={item.id} item={item} isNew={newIds.has(item.id)} onEdit={() => setEditing(item)} />

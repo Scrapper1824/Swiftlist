@@ -114,7 +114,7 @@ export function ItemEditor({ item, onClose, onSaved, onDeleted }: {
               <div className="flex gap-1 rounded-full bg-surface-2 p-1">
                 {([1, 2, 3] as const).map((p) => (
                   <button type="button" key={p} onClick={() => setF({ ...f, priority: p })}
-                    className={`h-8 flex-1 rounded-full px-2 text-sm font-medium transition ${f.priority === p ? "bg-surface text-pink-strong shadow-card" : "text-muted hover:text-ink"}`}>
+                    className={`h-9 flex-1 rounded-full px-2 text-sm font-medium transition ${f.priority === p ? "bg-surface text-pink-strong shadow-card" : "text-muted hover:text-ink"}`}>
                     {PRIORITIES[p].label}
                   </button>
                 ))}

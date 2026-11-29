@@ -38,7 +38,7 @@ export function ItemCard({ item, isNew, onEdit, claims, meId, canClaim, onClaim,
         isNew ? "border-pink/60 ring-4 ring-pink/15" : "border-line/70"
       } ${fullyClaimed && !mine ? "opacity-70" : ""}`}
     >
-      <div className="relative aspect-[4/3] overflow-hidden bg-white">
+      <div className="relative aspect-[16/11] overflow-hidden bg-white sm:aspect-[4/3]">
         {pending ? (
           <div className="skeleton grid size-full place-items-center">
             <div className="flex flex-col items-center gap-2 text-sm text-pink-strong">
@@ -96,7 +96,7 @@ export function ItemCard({ item, isNew, onEdit, claims, meId, canClaim, onClaim,
           )}
         </div>
         {item.note && (
-          <p className="line-clamp-3 rounded-2xl bg-surface-2 px-3 py-2 text-sm text-ink/80 whitespace-pre-line">{item.note}</p>
+          <div className="rounded-2xl bg-surface-2 px-3 py-2"><p className="line-clamp-3 whitespace-pre-line break-words text-sm text-ink/80">{item.note}</p></div>
         )}
 
         <div className="mt-auto flex flex-wrap gap-2 pt-2">
@@ -128,7 +128,7 @@ export function ItemCard({ item, isNew, onEdit, claims, meId, canClaim, onClaim,
 
 export function ItemSkeletonGrid() {
   return (
-    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
       {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="skeleton h-80 rounded-3xl" />)}
     </div>
   );
