@@ -14,7 +14,7 @@ export function ThemeSwitch() {
       {opts.map(([t, Icon, label]) => (
         <button key={t} aria-label={label} title={label}
           onClick={() => { setTheme(t); set(t); }}
-          className={`relative grid h-7 flex-1 place-items-center rounded-full px-3 text-muted transition ${theme === t ? "text-ink" : "hover:text-ink"}`}>
+          className={`relative grid h-9 flex-1 place-items-center rounded-full px-3 text-muted transition ${theme === t ? "text-ink" : "hover:text-ink"}`}>
           {theme === t && <motion.span layoutId="theme-pill" className="absolute inset-0 rounded-full bg-surface shadow-card" />}
           <Icon className="relative size-4" />
         </button>
@@ -80,7 +80,7 @@ export function AppShell({ children, right }: { children: ReactNode; right?: Rea
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:px-6 sm:pt-10">{children}</main>
+      <main className="mx-auto max-w-6xl px-4 pb-[max(6rem,env(safe-area-inset-bottom))] pt-6 sm:px-6 sm:pt-10">{children}</main>
     </div>
   );
 }

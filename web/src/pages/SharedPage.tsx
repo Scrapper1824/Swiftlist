@@ -94,11 +94,11 @@ export function SharedPage() {
   return (
     <AppShell>
       <PageFade>
-        <div className="flex flex-wrap items-center gap-4">
-          <span className="grid size-16 shrink-0 place-items-center rounded-3xl bg-gradient-to-br from-pink-soft to-fox-soft text-4xl shadow-card">{data.list.emoji}</span>
+        <div className="flex items-center gap-3 sm:gap-4">
+          <span className="grid size-14 shrink-0 place-items-center rounded-3xl bg-gradient-to-br from-pink-soft to-fox-soft text-3xl shadow-card sm:size-16 sm:text-4xl">{data.list.emoji}</span>
           <div className="min-w-0">
             <p className="text-sm font-medium text-pink-strong">{data.ownerName}'s wishlist</p>
-            <h1 className="truncate font-display text-3xl font-semibold tracking-tight sm:text-4xl">{data.list.title}</h1>
+            <h1 className="line-clamp-2 break-words font-display text-2xl font-semibold leading-tight tracking-tight sm:truncate sm:text-4xl">{data.list.title}</h1>
             <div className="mt-1"><PresenceBadge presence={presence} live={live} /></div>
           </div>
         </div>
@@ -123,10 +123,10 @@ export function SharedPage() {
 
         {data.items.length > 0 && (
           <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex gap-1 overflow-x-auto rounded-full bg-surface-2 p-1 text-sm">
+            <div className="no-scrollbar -mx-1 flex max-w-full gap-1 overflow-x-auto rounded-full bg-surface-2 p-1 text-sm sm:mx-0">
               {SORTS.map(([k, label]) => (
                 <button key={k} onClick={() => setSort(k)}
-                  className={`relative h-8 shrink-0 rounded-full px-3 font-medium transition ${sort === k ? "text-ink" : "text-muted hover:text-ink"}`}>
+                  className={`relative h-9 shrink-0 rounded-full px-3.5 font-medium transition ${sort === k ? "text-ink" : "text-muted hover:text-ink"}`}>
                   {sort === k && <motion.span layoutId="shared-sort" className="absolute inset-0 rounded-full bg-surface shadow-card" />}
                   <span className="relative">{k === "mine" ? `${data.ownerName.split(" ")[0]}'s order` : label}</span>
                 </button>
@@ -149,7 +149,7 @@ export function SharedPage() {
               <p className="mt-2 max-w-sm text-muted">Keep this page open. New items appear here the moment {data.ownerName} adds them.</p>
             </div>
           ) : (
-            <motion.div layout className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <motion.div layout className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
               <AnimatePresence mode="popLayout">
                 {items.map((item) => (
                   <ItemCard key={item.id} item={item} isNew={newIds.has(item.id)}

@@ -78,7 +78,7 @@ export function NewListSheet({ open, onClose, onCreated }: { open: boolean; onCl
         </Field>
         <div>
           <div className="mb-1.5 text-sm font-medium">Icon</div>
-          <div className="grid grid-cols-8 gap-1.5">
+          <div className="grid grid-cols-6 gap-1.5 min-[400px]:grid-cols-8">
             {EMOJIS.map((em) => (
               <button type="button" key={em} onClick={() => setEmoji(em)} aria-label={`Use ${em}`}
                 className={`grid aspect-square place-items-center rounded-xl text-xl transition ${emoji === em ? "bg-pink-soft ring-2 ring-pink" : "hover:bg-surface-2"}`}>
@@ -118,7 +118,7 @@ export function ListsPage() {
         </div>
 
         {!data ? (
-          <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {[0, 1, 2].map((i) => <div key={i} className="skeleton h-56 rounded-3xl" />)}
           </div>
         ) : data.lists.length === 0 ? (
@@ -130,7 +130,7 @@ export function ListsPage() {
             <Button size="lg" className="mt-6" onClick={() => setCreating(true)}><Plus className="size-5" /> Make a list</Button>
           </motion.div>
         ) : (
-          <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {data.lists.map((l, i) => (
               <ListCard key={l.id} list={l} index={i} to={`/lists/${l.id}`}
                 subtitle={`${l.itemCount} ${l.itemCount === 1 ? "item" : "items"} · updated ${timeAgo(l.updatedAt)}`} />
@@ -141,7 +141,7 @@ export function ListsPage() {
         {data && data.shared.length > 0 && (
           <section className="mt-14">
             <h2 className="flex items-center gap-2 font-display text-2xl font-semibold"><Users className="size-5 text-pink" /> Shared with you</h2>
-            <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {data.shared.map((l, i) => (
                 <ListCard key={l.id} list={l} index={i} to={`/s/${l.token}`} subtitle={`${l.ownerName}'s list · ${l.itemCount} items`} />
               ))}
