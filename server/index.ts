@@ -1,0 +1,58 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import cookieParser from "cookie-parser";
+import express, { type NextFunction, type Request, type Response } from "express";
+import { ZodError } from "zod";
+import { cleanupExpired, csrfGuard, loadUser } from "./auth.js";
+import { config, imagesDir } from "./config.js";
+import { migrate } from "./db.js";
+import { authRouter } from "./routes/auth.js";
+import { listsRouter } from "./routes/lists.js";
+import { sharedRouter } from "./routes/shared.js";
+
+migrate();
+cleanupExpired();
+setInterval(cleanupExpired, 6 * 3600_000).unref();
+
+const app = express();
+app.disable("x-powered-by");
+if (config.trustProxy) app.set("trust proxy", 1);
+
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("X-Frame-Options", "DENY");
+  next();
+});
+
+app.use("/images", express.static(imagesDir, { maxAge: "365d", immutable: true, fallthrough: false }));
+
+app.use("/api", express.json({ limit: "100kb" }), cookieParser(), loadUser, csrfGuard);
+app.get("/api/health", (_req, res) => void res.json({ ok: true }));
+app.use("/api", authRouter);
+app.use("/api", sharedRouter);
+app.use("/api", listsRouter);
+app.use("/api", (_req, res) => void res.status(404).json({ error: "Not found." }));
+
+// Serve the built web app in production.
+const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../web");
+if (fs.existsSync(path.join(webDir, "index.html"))) {
+  app.use(express.static(webDir, { index: false, maxAge: "1h" }));
+  app.get(/^\/(?!api\/|images\/).*/, (_req, res) => res.sendFile(path.join(webDir, "index.html")));
+}
+
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (err instanceof ZodError) {
+    return void res.status(400).json({ error: err.issues[0]?.message ?? "Check the form and try again." });
+  }
+  if (err && typeof err === "object" && "type" in err && (err as { type: string }).type === "entity.parse.failed") {
+    return void res.status(400).json({ error: "Bad request." });
+  }
+  console.error(err);
+  res.status(500).json({ error: "Something went wrong on our side." });
+});
+
+app.listen(config.port, () => {
+  console.log(`🦊 Swiftlist is running on ${config.publicUrl} (port ${config.port})`);
+});

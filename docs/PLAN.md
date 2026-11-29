@@ -16,49 +16,51 @@ with a pink palette and a friendly fox mascot.
   (no spoiled surprises), priority and quantity, price-drop hints, and a UI that feels
   like a polished product rather than a template.
 
-## 2. Tech stack
+## 2. Tech stack (self-hosted Node.js)
+
+Swiftlist runs as **one Node.js process** on your own machine or server. No outside
+services are needed: no Supabase, no Vercel, no hosted database.
 
 | Layer | Choice | Why |
 |---|---|---|
-| Framework | **Next.js 15 (App Router) + TypeScript** | Server components for fast pages, server actions and route handlers for the link fetcher, one codebase. |
-| Styling | **Tailwind CSS + shadcn/ui (Radix)** | Accessible primitives with full control over the look. |
-| Motion | **Framer Motion** | Smooth list insert/remove, shared-layout card transitions, page fades. |
-| Auth, DB, realtime, storage | **Supabase** | Postgres with row-level security, email + Google/Apple sign-in, Realtime channels for live family updates, Storage for cached product images. |
-| Link metadata | Server route using **open-graph-scraper / metascraper** plus JSON-LD `Product` parsing, with a headless fallback (Playwright on a worker) for stubborn stores | Covers most shops cheaply, with a fallback for script-rendered pages. |
-| Validation | **Zod** | Shared schemas for forms and API. |
-| Data fetching | **TanStack Query** | Optimistic updates that merge cleanly with realtime events. |
-| Hosting | **Vercel** (app) + Supabase (managed) | Free tiers cover personal and family use. |
-| Testing | **Vitest** (units, scraper fixtures) + **Playwright** (end-to-end) | |
+| Server | **Node.js 20+ with Express 5** (TypeScript) | One process serves the API, live updates and the web app. |
+| Database | **SQLite** via better-sqlite3 (one file in `data/`) | Zero setup, fast, easy to back up by copying a file. |
+| Auth | Built in: email + password, **scrypt** hashing, httpOnly session cookies, CSRF header check, rate limiting | No third-party login service. |
+| Live updates | **Server-Sent Events** from the Node server | Works through any reverse proxy, auto-reconnects, no extra service. |
+| Link metadata | Built-in scraper: JSON-LD `Product` → Open Graph / `product:price` → microdata → store adapters (Amazon, Etsy) | Covers most shops; every field stays editable. |
+| Images | Product pictures are downloaded into `data/images/` | No broken hotlinks, nothing loaded from the store when family views. |
+| Web app | **React + Vite**, Tailwind CSS v4, Framer Motion, lucide icons, self-hosted fonts | Smooth, modern UI; built into static files the Node server serves. |
+| Email (optional) | SMTP via nodemailer for password resets | Without SMTP, reset links are printed in the server log. |
+| Testing | Vitest (scraper, price parsing, SSRF guard) + Playwright smoke run | |
+| Deploy | `npm start`, Docker / docker-compose, or systemd; any reverse proxy for HTTPS | |
 
-## 3. Data model (Postgres)
+## 3. Data model (SQLite)
 
 ```
-profiles      id (=auth.users.id) · display_name · avatar_url · created_at
-lists         id · owner_id → profiles · title · description · emoji/cover
-              · visibility ('private'|'shared') · created_at · updated_at
-items         id · list_id → lists · url · title · price_cents · currency
-              · image_url (cached in Storage) · store_name · note
-              · priority (1–3) · quantity · position (for drag ordering)
-              · fetch_status ('pending'|'ok'|'failed') · created_at · updated_at
-list_shares   id · list_id → lists · token (random, unguessable) · role ('viewer'|'claimer')
-              · created_by · revoked_at · created_at
-list_members  list_id · user_id · role ('viewer'|'claimer'|'editor') · joined_at
-claims        id · item_id → items · claimed_by → profiles · quantity · created_at
-price_history item_id · price_cents · checked_at        (for price-drop hints, later)
+users          id · email (unique) · password_hash · display_name · created_at
+sessions       id_hash (sha256 of cookie token) · user_id · expires_at · created_at
+password_resets token_hash · user_id · expires_at · used_at
+lists          id · owner_id → users · title · description · emoji · created_at · updated_at
+items          id · list_id → lists · url · title · price_cents · currency · image_url
+               · store_name · note · priority (1–3) · quantity · position
+               · fetch_status ('pending'|'ok'|'failed') · created_at · updated_at
+shares         id · list_id → lists · token (random) · role ('viewer'|'claimer') · created_at · revoked_at
+list_members   share_id → shares · user_id → users · joined_at   ("Shared with you" on the dashboard)
+claims         item_id → items · user_id → users · quantity · created_at
+price_history  item_id · price_cents · checked_at   (powers the "price drop" badge)
 ```
 
-**Row-level security**
+**Access rules (enforced in the server routes)**
 - Owners have full access to their lists and items.
-- Members (joined through a share link) can read the list and its items; claimers can
-  insert and delete their own claims.
-- **Claims are hidden from the list owner** by policy, so surprises stay surprises.
-- Anonymous viewers with a valid share token can read through a server route that checks
-  the token; nothing is public by default.
+- Anyone with an active share link can read the list and get live updates.
+- Signed-in family on a "family link" can claim and unclaim items.
+- **Claims never reach the owner**: not in API responses and not in the live stream.
+- Turning off a share link stops access immediately and closes open viewers.
 
 ## 4. Features
 
 ### Auth
-- Sign-in screen with email magic link and password, plus Google (and Apple later).
+- Sign-in screen with email and password, sign-up, forgot/reset password, change password.
 - Clean split layout: brand panel on one side, form on the other; smooth transitions
   between sign-in, sign-up and reset.
 
@@ -80,18 +82,18 @@ price_history item_id · price_cents · checked_at        (for price-drop hints,
 2. Fetch HTML with a realistic user agent and a short timeout.
 3. Parse in order: JSON-LD `Product`/`Offer` → Open Graph and `product:price:*` tags →
    microdata → page title and largest image.
-4. Optional store adapters for big retailers whose pages need special handling.
-5. Fallback: queue a headless-browser fetch for script-rendered pages.
-6. Download the chosen image into Supabase Storage (stable, fast, no hotlink breakage).
-7. Cache results by normalized URL for 24 hours.
+4. Store adapters for big retailers whose pages need special handling (Amazon, Etsy).
+5. Download the chosen image into `data/images/` (stable, fast, no hotlink breakage).
+6. Cache results by normalized URL (tracking parameters stripped) for 24 hours.
+7. Later: optional headless-browser fallback for script-rendered pages.
 
 ### Sharing and live updates
-- "Share" opens a sheet: copy link, choose viewer or can-claim, revoke a link anytime.
+- "Share" opens a sheet with two links: a family link (can claim) and a view-only link. Copy or
+  use the phone share sheet; turn a link off anytime.
 - Family can open the link without an account (view only) or sign in to claim gifts.
-- **Supabase Realtime** subscription on `items` (and `claims` for non-owners), filtered by
-  `list_id`. New items slide in with an animation and a subtle "New" badge; edits and
-  removals update in place. TanStack Query cache is patched from events so there's no flicker.
-- Presence indicator ("Mom is viewing") as a nice touch.
+- The Node server pushes item changes over **Server-Sent Events**. New items slide in with a
+  "New" badge and a toast; edits, removals and reorders update in place.
+- Presence: the owner sees "Mom is viewing" while family has the list open.
 
 ### Gift claiming (the "better" part)
 - Family marks "I'm getting this"; others see it as taken; the owner never does.
@@ -145,38 +147,45 @@ Pink leads; fox orange is used as a small accent only, so the two never fight.
 ## 6. Project structure
 
 ```
-app/
-  (auth)/login, signup, reset
-  (app)/lists, lists/[id]
-  s/[token]            # shared list view
-  api/metadata         # link fetcher
-components/            # ui (shadcn), item-card, add-item-input, share-sheet
-lib/                   # supabase clients, scraper, zod schemas, realtime hooks
-supabase/migrations/   # SQL schema + RLS policies
-tests/                 # vitest + playwright
+server/
+  index.ts            # Express app: API, SSE, static web app
+  db.ts               # SQLite connection + migrations
+  auth.ts             # password hashing, sessions, CSRF, rate limits
+  events.ts           # live update hub (Server-Sent Events)
+  routes/             # auth, lists/items/shares, shared (public) routes
+  scraper/            # safeFetch (SSRF-guarded), parse (JSON-LD/OG/adapters)
+web/
+  src/pages/          # Landing, Auth, Lists, ListPage, SharedPage, Settings
+  src/components/     # Fox mascot, ItemCard, ItemEditor, ShareSheet, UI kit
+tests/                # vitest + HTML fixtures
+data/                 # created at runtime: swiftlist.db + images/
 ```
 
 ## 7. Milestones
 
-| # | Milestone | Done when |
+| # | Milestone | Status |
 |---|---|---|
-| M0 | **Scaffold** | Next.js + Tailwind + shadcn + Supabase wired; lint, typecheck, CI on GitHub Actions; deployed preview on Vercel. |
-| M1 | **Auth** | Sign-in/up/reset screens, protected routes, profile row created on sign-up. |
-| M2 | **Lists and items (manual)** | CRUD for lists and items with notes, priority, quantity, reorder; RLS policies with tests. |
-| M3 | **Link auto-fill** | Paste a URL → title, price, image, store filled; images cached; fixture tests for 10+ real store pages. |
-| M4 | **Sharing and live updates** | Share links with roles, shared view, realtime inserts/edits/deletes, claiming hidden from owner. |
-| M5 | **Polish** | Motion pass, empty/loading/error states, dark mode, mobile pass, accessibility audit, Lighthouse 90+. |
-| M6 | **Extras** | Price-drop tracking, presence, occasions, PWA. |
+| M0 | **Scaffold**: Node server, SQLite, Vite web app, CI | Done |
+| M1 | **Auth**: sign-in/up, reset, change password, sessions | Done |
+| M2 | **Lists and items**: CRUD, notes, priority, quantity, sort, drag reorder | Done |
+| M3 | **Link auto-fill**: scraper, image caching, refetch, fixture tests | Done |
+| M4 | **Sharing and live updates**: share links, SSE, presence, secret claiming | Done |
+| M5 | **Polish**: pink and fox theme, motion, dark mode, mobile layouts | Done (ongoing) |
+| M6 | **Extras**: scheduled price re-checks, browser extension / share target, occasions with reminders, PWA install, backups page | Next |
 
 ## 8. Risks
 
 - **Stores that block scraping** (Amazon especially). Mitigation: JSON-LD/OG first,
-  headless fallback, per-store adapters, and always allow manual edit.
+  per-store adapters, a "refetch" button, and every field is editable by hand. A headless-browser
+  fallback can be added later if needed.
 - **Price accuracy** varies by region and logged-in state; show "as of" timestamps.
-- **SSRF and abuse** on the fetch endpoint; validate URLs, block private ranges,
-  rate-limit per user.
+- **SSRF and abuse** on the fetch endpoint: only http(s), private and local addresses blocked at
+  connect time (including after redirects), size and time limits, per-user rate limit.
+- **Single process**: live updates use in-memory pub/sub, so run one instance (plenty for a family).
 
-## 9. What you'll need to set up
+## 9. What you'll need
 
-- A free **Supabase** project (URL + anon key + service key as environment variables).
-- A free **Vercel** account connected to this repo for hosting.
+- A machine that stays on with **Node.js 20+** (or Docker): a home server, Raspberry Pi, NAS or small VPS.
+- For family outside your home network: a domain or tunnel (Caddy, nginx, Tailscale Funnel or
+  Cloudflare Tunnel) for HTTPS.
+- Optional SMTP credentials for password-reset emails.

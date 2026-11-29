@@ -1,0 +1,29 @@
+export class ApiError extends Error {
+  constructor(message: string, public status: number) { super(message); }
+}
+
+export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method: init.method ?? (init.body ? "POST" : "GET"),
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-Swiftlist": "1" },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError((data as { error?: string }).error ?? "Something went wrong.", res.status);
+  return data as T;
+}
+
+export type User = { id: string; email: string; displayName: string };
+export type List = { id: string; title: string; description: string; emoji: string; createdAt: number; updatedAt: number };
+export type ListSummary = List & { itemCount: number; previews: string[] };
+export type SharedSummary = ListSummary & { ownerName: string; token: string };
+export type Item = {
+  id: string; listId: string; url: string | null; title: string; priceCents: number | null; currency: string | null;
+  imageUrl: string | null; storeName: string | null; note: string; priority: number; quantity: number;
+  position: number; fetchStatus: "pending" | "ok" | "failed"; createdAt: number; updatedAt: number;
+  originalPriceCents: number | null;
+};
+export type Share = { id: string; role: "viewer" | "claimer"; token: string; url: string; createdAt: number };
+export type Claim = { userId: string; name: string; quantity: number };
+export type Presence = { viewers: string[]; guests: number };

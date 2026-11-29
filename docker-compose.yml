@@ -1,0 +1,11 @@
+services:
+  swiftlist:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      PUBLIC_URL: http://localhost:3000   # change to your real address
+      TRUST_PROXY: "0"                    # "1" if behind nginx/Caddy/Cloudflare Tunnel
+    volumes:
+      - ./data:/data

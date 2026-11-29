@@ -1,11 +1,85 @@
 # Swiftlist 🦊
 
-A clean, modern, pink and fox-themed wishlist app: sign in, create lists, paste product links to auto-fill the
-price and picture, add notes to every item, and share lists with family who see new items
-appear live.
+A clean, modern, pink and fox-themed wishlist app you host yourself. Sign in, create lists,
+paste product links to auto-fill the price and picture, add notes to every item, and share
+lists with family who see new items appear live and can secretly claim gifts.
 
-**Status:** planning. See [docs/PLAN.md](docs/PLAN.md) for the stack, data model,
-features and milestones.
+Built with **Node.js** (Express + SQLite) and a React web app. No outside services needed.
 
-**Planned stack:** Next.js 15 · TypeScript · Tailwind CSS + shadcn/ui · Framer Motion ·
-Supabase (Auth, Postgres, Realtime, Storage) · Vercel
+<p align="center">
+  <img src="docs/screenshots/list.png" alt="A Swiftlist wishlist" width="720">
+</p>
+
+| Sign in | Dark mode | Family view on a phone |
+|---|---|---|
+| <img src="docs/screenshots/login.png" width="300"> | <img src="docs/screenshots/list-dark.png" width="300"> | <img src="docs/screenshots/shared-phone.png" width="160"> |
+
+## Features
+
+- **Paste a link, get a card**: title, price, picture and store are filled in automatically.
+- **Notes, priority and quantity** on every item; sort, filter and drag to reorder.
+- **Share links** for family (can claim) or view only; turn them off anytime.
+- **Live updates**: new items appear on family's screens instantly, and you can see who's viewing.
+- **Secret gift claiming**: family marks what they're buying; you never see it.
+- **Price-drop badge** when a refetch finds a lower price.
+- Light and dark mode, phone-friendly layouts, smooth animations.
+
+## Run it
+
+You need **Node.js 20 or newer**.
+
+```bash
+git clone https://github.com/Scrapper1824/Swiftlist.git
+cd Swiftlist
+npm install
+cp .env.example .env      # then edit PUBLIC_URL etc.
+npm run build
+npm start                 # http://localhost:3000
+```
+
+Everything Swiftlist stores lives in `data/` (the SQLite database and cached product images).
+Back up that folder to back up everything.
+
+### With Docker
+
+```bash
+docker compose up -d --build
+```
+
+Data is kept in `./data` next to the compose file.
+
+### Develop
+
+```bash
+npm run dev        # API on :3000 and the web app with hot reload on :5173
+npm test           # scraper and security tests
+npm run typecheck
+```
+
+## Settings (`.env`)
+
+| Variable | Default | What it does |
+|---|---|---|
+| `PORT` | `3000` | Port the server listens on |
+| `PUBLIC_URL` | `http://localhost:3000` | Address family uses; goes into share links and reset emails |
+| `DATA_DIR` | `./data` | Where the database and images are stored |
+| `TRUST_PROXY` | `0` | Set to `1` behind nginx, Caddy, Cloudflare Tunnel, etc. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | empty | Optional, for password-reset emails. Without them, reset links are printed in the server log. |
+
+## Sharing with family outside your home
+
+Put Swiftlist behind HTTPS with any reverse proxy or tunnel, set `PUBLIC_URL` to that address
+and `TRUST_PROXY=1`. Example with Caddy:
+
+```
+wishes.example.com {
+  reverse_proxy localhost:3000
+}
+```
+
+Live updates use Server-Sent Events, which work through Caddy and nginx out of the box
+(Swiftlist sends `X-Accel-Buffering: no` for nginx).
+
+## Docs
+
+See [docs/PLAN.md](docs/PLAN.md) for the design, data model and roadmap.
