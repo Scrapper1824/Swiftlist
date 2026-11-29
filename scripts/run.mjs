@@ -36,15 +36,39 @@ function run(cmd, args) {
   return (r.stdout ?? "").trim();
 }
 
+const stampFile = path.join(root, "dist", ".build-stamp");
+
+/** The commit this folder is on, or null when it isn't a git clone. */
+function currentHead() {
+  const r = spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", windowsHide: true });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
 const build = () => {
   run("npm", ["install", "--no-audit", "--no-fund"]);
   run("npm", ["run", "build"]);
+  // Remember which commit dist/ was built from, so a manual `git pull` triggers a rebuild.
+  fs.writeFileSync(stampFile, currentHead() ?? "unknown");
 };
+
+function needsBuild() {
+  if (!fs.existsSync(path.join(root, "dist/server/index.js")) || !fs.existsSync(path.join(root, "dist/web/index.html"))) {
+    return "First start: building Swiftlist…";
+  }
+  const head = currentHead();
+  if (!head) return null;
+  let built = null;
+  try { built = fs.readFileSync(stampFile, "utf8").trim(); } catch { /* built before stamps existed */ }
+  if (built !== head) return `New code found (${head.slice(0, 7)}): rebuilding Swiftlist…`;
+  return null;
+}
 
 function update() {
   const from = run("git", ["rev-parse", "HEAD"]);
   const status = { state: "ok", from, to: from, finishedAt: 0 };
   try {
+    // npm may have rewritten the lockfile locally; take the published one.
+    run("git", ["checkout", "--", "package-lock.json"]);
     // The server already worked out which remote branch to follow and fetched it.
     run("git", ["merge", "--ff-only", "FETCH_HEAD"]);
     status.to = run("git", ["rev-parse", "HEAD"]);
@@ -68,9 +92,16 @@ function update() {
 let crashes = [];
 
 function start() {
-  if (!fs.existsSync(path.join(root, "dist/server/index.js"))) {
-    log("First start: building Swiftlist…");
-    build();
+  const why = needsBuild();
+  if (why) {
+    log(why);
+    try {
+      build();
+    } catch (e) {
+      log(`Build failed: ${e.message}`);
+      if (!fs.existsSync(path.join(root, "dist/server/index.js"))) process.exit(1);
+      log("Starting the previous build instead.");
+    }
   }
   const child = spawn(process.execPath, ["dist/server/index.js"], {
     cwd: root,

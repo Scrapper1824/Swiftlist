@@ -46,5 +46,10 @@
     "typescript": "^5.9.3",
     "vite": "^7.2.0",
     "vitest": "^3.2.4"
+  },
+  "allowScripts": {
+    "better-sqlite3": true,
+    "esbuild": true,
+    "fsevents": true
   }
 }

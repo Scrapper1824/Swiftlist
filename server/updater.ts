@@ -103,7 +103,9 @@ export async function checkForUpdates(force = false): Promise<UpdateInfo> {
       });
     }
     const ahead = Number(await git(["rev-list", "--count", "FETCH_HEAD..HEAD"]));
-    const dirty = await git(["status", "--porcelain", "--untracked-files=no"]);
+    // npm sometimes rewrites package-lock.json on install; the updater resets that file itself.
+    const dirty = (await git(["status", "--porcelain", "--untracked-files=no"]))
+      .split("\n").filter((l) => l.trim() && !l.endsWith("package-lock.json")).join("\n");
     if (info.behind > 0 && ahead > 0) info.reason = "This copy has its own commits, so it can't update itself automatically.";
     else if (dirty) info.reason = "Some Swiftlist files were changed on this computer, so it can't update itself safely.";
     else if (process.env.SWIFTLIST_LAUNCHER !== "1") info.reason = "Start Swiftlist with `npm start` to enable one-click updates.";
