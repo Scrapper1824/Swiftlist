@@ -1,0 +1,316 @@
+import crypto from "node:crypto";
+import { Router, type Request, type Response } from "express";
+import { z } from "zod";
+import { randomToken, rateLimit, requireUser } from "../auth.js";
+import { config } from "../config.js";
+import { db, type Item, type List, type Share } from "../db.js";
+import { publish, subscribe } from "../events.js";
+import { cacheImage, normalizeUrl, scrapeProduct } from "../scraper/index.js";
+
+export const listsRouter = Router();
+
+// ---------- serializers ----------
+
+export function serializeItem(i: Item) {
+  const first = db.prepare(
+    "SELECT price_cents FROM price_history WHERE item_id = ? ORDER BY checked_at ASC LIMIT 1",
+  ).get(i.id) as { price_cents: number } | undefined;
+  return {
+    id: i.id, listId: i.list_id, url: i.url, title: i.title, priceCents: i.price_cents, currency: i.currency,
+    imageUrl: i.image_url, storeName: i.store_name, note: i.note, priority: i.priority, quantity: i.quantity,
+    position: i.position, fetchStatus: i.fetch_status, createdAt: i.created_at, updatedAt: i.updated_at,
+    originalPriceCents: first && i.price_cents != null && first.price_cents > i.price_cents ? first.price_cents : null,
+  };
+}
+export type ItemDTO = ReturnType<typeof serializeItem>;
+
+export const serializeList = (l: List) => ({
+  id: l.id, title: l.title, description: l.description, emoji: l.emoji, createdAt: l.created_at, updatedAt: l.updated_at,
+});
+
+const serializeShare = (s: Share) => ({
+  id: s.id, role: s.role, token: s.token, url: `${config.publicUrl}/s/${s.token}`, createdAt: s.created_at,
+});
+
+// ---------- helpers ----------
+
+function ownedList(req: Request, res: Response): List | null {
+  const list = db.prepare("SELECT * FROM lists WHERE id = ? AND owner_id = ?").get(req.params.id, req.user!.id) as List | undefined;
+  if (!list) {
+    res.status(404).json({ error: "List not found." });
+    return null;
+  }
+  return list;
+}
+
+function ownedItem(req: Request, res: Response): Item | null {
+  const item = db.prepare(
+    "SELECT i.* FROM items i JOIN lists l ON l.id = i.list_id WHERE i.id = ? AND l.owner_id = ?",
+  ).get(req.params.itemId, req.user!.id) as Item | undefined;
+  if (!item) {
+    res.status(404).json({ error: "Item not found." });
+    return null;
+  }
+  return item;
+}
+
+const touchList = (listId: string) => db.prepare("UPDATE lists SET updated_at = ? WHERE id = ?").run(Date.now(), listId);
+const getItem = (id: string) => db.prepare("SELECT * FROM items WHERE id = ?").get(id) as Item | undefined;
+
+function emitItem(item: Item, event: "item.created" | "item.updated") {
+  publish(item.list_id, event, serializeItem(item));
+}
+
+/** Fetches title/price/image for an item in the background and pushes the result live. */
+export async function enrichItem(itemId: string) {
+  const item = getItem(itemId);
+  if (!item?.url) return;
+  try {
+    const meta = await scrapeProduct(item.url);
+    const image = meta.imageUrl ? (await cacheImage(meta.imageUrl)) ?? meta.imageUrl : null;
+    const now = Date.now();
+    const current = getItem(itemId);
+    if (!current) return;
+    // Don't overwrite fields the owner already edited by hand.
+    db.prepare(
+      `UPDATE items SET
+         title = CASE WHEN title = '' THEN ? ELSE title END,
+         price_cents = ?, currency = ?,
+         image_url = COALESCE(?, image_url),
+         store_name = COALESCE(store_name, ?),
+         fetch_status = 'ok', updated_at = ?
+       WHERE id = ?`,
+    ).run(
+      meta.title ?? hostTitle(item.url), meta.priceCents ?? current.price_cents, meta.currency ?? current.currency,
+      image, meta.storeName, now, itemId,
+    );
+    if (meta.priceCents != null) {
+      db.prepare("INSERT INTO price_history (item_id, price_cents, checked_at) VALUES (?, ?, ?)").run(itemId, meta.priceCents, now);
+    }
+  } catch (err) {
+    console.warn(`[swiftlist] couldn't read ${item.url}: ${(err as Error).message}`);
+    db.prepare(
+      "UPDATE items SET fetch_status = 'failed', title = CASE WHEN title = '' THEN ? ELSE title END, updated_at = ? WHERE id = ?",
+    ).run(hostTitle(item.url), Date.now(), itemId);
+  }
+  const updated = getItem(itemId);
+  if (updated) emitItem(updated, "item.updated");
+}
+
+function hostTitle(url: string) {
+  try {
+    return `Item from ${new URL(url).hostname.replace(/^www\./, "")}`;
+  } catch {
+    return "New item";
+  }
+}
+
+// ---------- lists ----------
+
+listsRouter.use(requireUser);
+
+listsRouter.get("/lists", (req, res) => {
+  const lists = db.prepare(
+    `SELECT l.*, (SELECT COUNT(*) FROM items i WHERE i.list_id = l.id) AS item_count
+     FROM lists l WHERE l.owner_id = ? ORDER BY l.updated_at DESC`,
+  ).all(req.user!.id) as (List & { item_count: number })[];
+  const previews = db.prepare(
+    "SELECT image_url FROM items WHERE list_id = ? AND image_url IS NOT NULL ORDER BY position LIMIT 3",
+  );
+  const shared = db.prepare(
+    `SELECT l.*, s.token, u.display_name AS owner_name,
+            (SELECT COUNT(*) FROM items i WHERE i.list_id = l.id) AS item_count
+     FROM list_members m JOIN shares s ON s.id = m.share_id AND s.revoked_at IS NULL
+     JOIN lists l ON l.id = s.list_id JOIN users u ON u.id = l.owner_id
+     WHERE m.user_id = ? AND l.owner_id != ? GROUP BY l.id ORDER BY l.updated_at DESC`,
+  ).all(req.user!.id, req.user!.id) as (List & { token: string; owner_name: string; item_count: number })[];
+
+  res.json({
+    lists: lists.map((l) => ({
+      ...serializeList(l), itemCount: l.item_count,
+      previews: (previews.all(l.id) as { image_url: string }[]).map((p) => p.image_url),
+    })),
+    shared: shared.map((l) => ({
+      ...serializeList(l), itemCount: l.item_count, ownerName: l.owner_name, token: l.token,
+      previews: (previews.all(l.id) as { image_url: string }[]).map((p) => p.image_url),
+    })),
+  });
+});
+
+const listInput = z.object({
+  title: z.string().trim().min(1, "Give your list a name.").max(80),
+  description: z.string().trim().max(500).optional(),
+  emoji: z.string().trim().min(1).max(8).optional(),
+});
+
+listsRouter.post("/lists", (req, res) => {
+  const body = listInput.parse(req.body);
+  const now = Date.now();
+  const id = crypto.randomUUID();
+  db.prepare("INSERT INTO lists (id, owner_id, title, description, emoji, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(id, req.user!.id, body.title, body.description ?? "", body.emoji ?? "🎁", now, now);
+  res.status(201).json({ list: serializeList(db.prepare("SELECT * FROM lists WHERE id = ?").get(id) as List) });
+});
+
+listsRouter.get("/lists/:id", (req, res) => {
+  const list = ownedList(req, res);
+  if (!list) return;
+  const items = db.prepare("SELECT * FROM items WHERE list_id = ? ORDER BY position").all(list.id) as Item[];
+  res.json({ list: serializeList(list), items: items.map(serializeItem) });
+});
+
+listsRouter.patch("/lists/:id", (req, res) => {
+  const list = ownedList(req, res);
+  if (!list) return;
+  const body = listInput.partial().parse(req.body);
+  db.prepare("UPDATE lists SET title = ?, description = ?, emoji = ?, updated_at = ? WHERE id = ?").run(
+    body.title ?? list.title, body.description ?? list.description, body.emoji ?? list.emoji, Date.now(), list.id,
+  );
+  const updated = serializeList(db.prepare("SELECT * FROM lists WHERE id = ?").get(list.id) as List);
+  publish(list.id, "list.updated", updated);
+  res.json({ list: updated });
+});
+
+listsRouter.delete("/lists/:id", (req, res) => {
+  const list = ownedList(req, res);
+  if (!list) return;
+  db.prepare("DELETE FROM lists WHERE id = ?").run(list.id);
+  publish(list.id, "list.deleted", { id: list.id });
+  res.json({ ok: true });
+});
+
+listsRouter.get("/lists/:id/events", (req, res) => {
+  const list = ownedList(req, res);
+  if (!list) return;
+  subscribe({ res, listId: list.id, audience: "owner", name: req.user!.displayName, userId: req.user!.id });
+});
+
+// ---------- items ----------
+
+const scrapeLimiter = rateLimit(40, 60_000);
+
+listsRouter.post("/lists/:id/items", scrapeLimiter, (req, res) => {
+  const list = ownedList(req, res);
+  if (!list) return;
+  const body = z.object({
+    url: z.string().trim().url("That doesn't look like a link.").max(2000).optional(),
+    title: z.string().trim().max(300).optional(),
+    note: z.string().max(2000).optional(),
+  }).refine((b) => b.url || b.title, "Paste a link or type a name.").parse(req.body);
+
+  let url: string | null = null;
+  if (body.url) {
+    url = normalizeUrl(body.url);
+    if (!/^https?:/.test(url)) return void res.status(400).json({ error: "Only web links are supported." });
+  }
+  const now = Date.now();
+  const id = crypto.randomUUID();
+  const { pos } = db.prepare("SELECT COALESCE(MIN(position), 1) - 1 AS pos FROM items WHERE list_id = ?").get(list.id) as { pos: number };
+  db.prepare(
+    `INSERT INTO items (id, list_id, url, title, note, position, fetch_status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, list.id, url, body.title ?? "", body.note ?? "", pos, url ? "pending" : "ok", now, now);
+  touchList(list.id);
+  const item = getItem(id)!;
+  emitItem(item, "item.created");
+  res.status(201).json({ item: serializeItem(item) });
+  if (url) void enrichItem(id);
+});
+
+const itemPatch = z.object({
+  title: z.string().trim().min(1).max(300),
+  url: z.string().trim().url().max(2000).nullable(),
+  priceCents: z.number().int().min(0).max(1_000_000_000).nullable(),
+  currency: z.string().trim().length(3).toUpperCase().nullable(),
+  imageUrl: z.string().trim().max(2000).nullable(),
+  storeName: z.string().trim().max(60).nullable(),
+  note: z.string().max(2000),
+  priority: z.number().int().min(1).max(3),
+  quantity: z.number().int().min(1).max(99),
+}).partial();
+
+listsRouter.patch("/items/:itemId", (req, res) => {
+  const item = ownedItem(req, res);
+  if (!item) return;
+  const b = itemPatch.parse(req.body);
+  if (b.imageUrl && !/^(https?:\/\/|\/images\/)/.test(b.imageUrl)) {
+    return void res.status(400).json({ error: "Image must be a web link." });
+  }
+  const next = {
+    title: b.title ?? item.title, url: b.url === undefined ? item.url : b.url,
+    price_cents: b.priceCents === undefined ? item.price_cents : b.priceCents,
+    currency: b.currency === undefined ? item.currency : b.currency,
+    image_url: b.imageUrl === undefined ? item.image_url : b.imageUrl,
+    store_name: b.storeName === undefined ? item.store_name : b.storeName,
+    note: b.note ?? item.note, priority: b.priority ?? item.priority, quantity: b.quantity ?? item.quantity,
+  };
+  db.prepare(
+    `UPDATE items SET title=?, url=?, price_cents=?, currency=?, image_url=?, store_name=?, note=?, priority=?, quantity=?, updated_at=?
+     WHERE id=?`,
+  ).run(next.title, next.url, next.price_cents, next.currency, next.image_url, next.store_name, next.note,
+    next.priority, next.quantity, Date.now(), item.id);
+  touchList(item.list_id);
+  const updated = getItem(item.id)!;
+  emitItem(updated, "item.updated");
+  res.json({ item: serializeItem(updated) });
+});
+
+listsRouter.post("/items/:itemId/refresh", scrapeLimiter, async (req, res) => {
+  const item = ownedItem(req, res);
+  if (!item) return;
+  if (!item.url) return void res.status(400).json({ error: "This item has no link to check." });
+  db.prepare("UPDATE items SET fetch_status = 'pending' WHERE id = ?").run(item.id);
+  emitItem(getItem(item.id)!, "item.updated");
+  await enrichItem(item.id);
+  res.json({ item: serializeItem(getItem(item.id)!) });
+});
+
+listsRouter.delete("/items/:itemId", (req, res) => {
+  const item = ownedItem(req, res);
+  if (!item) return;
+  db.prepare("DELETE FROM items WHERE id = ?").run(item.id);
+  touchList(item.list_id);
+  publish(item.list_id, "item.deleted", { id: item.id });
+  res.json({ ok: true });
+});
+
+listsRouter.post("/lists/:id/reorder", (req, res) => {
+  const list = ownedList(req, res);
+  if (!list) return;
+  const { ids } = z.object({ ids: z.array(z.string()).max(2000) }).parse(req.body);
+  const update = db.prepare("UPDATE items SET position = ? WHERE id = ? AND list_id = ?");
+  db.transaction(() => ids.forEach((id, i) => update.run(i, id, list.id)))();
+  publish(list.id, "items.reordered", { ids });
+  res.json({ ok: true });
+});
+
+// ---------- shares ----------
+
+listsRouter.get("/lists/:id/shares", (req, res) => {
+  const list = ownedList(req, res);
+  if (!list) return;
+  const shares = db.prepare("SELECT * FROM shares WHERE list_id = ? AND revoked_at IS NULL ORDER BY created_at").all(list.id) as Share[];
+  res.json({ shares: shares.map(serializeShare) });
+});
+
+listsRouter.post("/lists/:id/shares", (req, res) => {
+  const list = ownedList(req, res);
+  if (!list) return;
+  const { role } = z.object({ role: z.enum(["viewer", "claimer"]) }).parse(req.body);
+  const existing = db.prepare("SELECT * FROM shares WHERE list_id = ? AND role = ? AND revoked_at IS NULL").get(list.id, role) as Share | undefined;
+  if (existing) return void res.json({ share: serializeShare(existing) });
+  const id = crypto.randomUUID();
+  db.prepare("INSERT INTO shares (id, list_id, token, role, created_at) VALUES (?, ?, ?, ?, ?)")
+    .run(id, list.id, randomToken(18), role, Date.now());
+  res.status(201).json({ share: serializeShare(db.prepare("SELECT * FROM shares WHERE id = ?").get(id) as Share) });
+});
+
+listsRouter.delete("/shares/:shareId", (req, res) => {
+  const share = db.prepare(
+    "SELECT s.* FROM shares s JOIN lists l ON l.id = s.list_id WHERE s.id = ? AND l.owner_id = ?",
+  ).get(req.params.shareId, req.user!.id) as Share | undefined;
+  if (!share) return void res.status(404).json({ error: "Share link not found." });
+  db.prepare("UPDATE shares SET revoked_at = ? WHERE id = ?").run(Date.now(), share.id);
+  publish(share.list_id, "share.revoked", { token: share.token }, "shared");
+  res.json({ ok: true });
+});

@@ -1,0 +1,115 @@
+import crypto from "node:crypto";
+import { Router } from "express";
+import { z } from "zod";
+import {
+  createSession, destroySession, hashPassword, randomToken, rateLimit, requireUser, resetUrl, sha256, toPublicUser, verifyPassword,
+} from "../auth.js";
+import { db, userCount, type User } from "../db.js";
+import { sendPasswordReset } from "../mail.js";
+
+export const authRouter = Router();
+const limiter = rateLimit(10, 60_000);
+
+const email = z.string().trim().toLowerCase().email("Enter a valid email address.").max(200);
+const password = z.string().min(8, "Use at least 8 characters.").max(200);
+const displayName = z.string().trim().min(1, "Tell us your name.").max(60);
+
+authRouter.get("/me", (req, res) => {
+  res.json({ user: req.user ?? null });
+});
+
+/** Tells the web app whether this is a fresh install that still needs its admin account. */
+authRouter.get("/setup", (_req, res) => {
+  res.json({ needsSetup: userCount() === 0 });
+});
+
+async function createUser(body: { email: string; password: string; displayName: string }, isAdmin: boolean) {
+  const id = crypto.randomUUID();
+  const hash = await hashPassword(body.password);
+  // Check and insert in one transaction so two first-run requests can't both become admin.
+  return db.transaction(() => {
+    if (db.prepare("SELECT 1 FROM users WHERE email = ?").get(body.email)) return { error: "An account with that email already exists." };
+    if (isAdmin && userCount() > 0) return { error: "Swiftlist is already set up. Sign in instead." };
+    db.prepare("INSERT INTO users (id, email, password_hash, display_name, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(id, body.email, hash, body.displayName, isAdmin ? 1 : 0, Date.now());
+    return { user: toPublicUser(db.prepare("SELECT * FROM users WHERE id = ?").get(id) as User) };
+  })();
+}
+
+authRouter.post("/setup", limiter, async (req, res) => {
+  const body = z.object({ email, password, displayName }).parse(req.body);
+  const r = await createUser(body, true);
+  if ("error" in r) return void res.status(409).json({ error: r.error });
+  createSession(res, req, r.user.id);
+  res.status(201).json({ user: r.user });
+});
+
+authRouter.post("/auth/signup", limiter, async (req, res) => {
+  if (userCount() === 0) return void res.status(409).json({ error: "Finish setting up Swiftlist first.", needsSetup: true });
+  const body = z.object({ email, password, displayName }).parse(req.body);
+  const r = await createUser(body, false);
+  if ("error" in r) return void res.status(409).json({ error: r.error });
+  createSession(res, req, r.user.id);
+  res.status(201).json({ user: r.user });
+});
+
+authRouter.post("/auth/login", limiter, async (req, res) => {
+  const body = z.object({ email, password: z.string().max(200) }).parse(req.body);
+  const user = db.prepare("SELECT * FROM users WHERE email = ?").get(body.email) as User | undefined;
+  // Always run a hash so response time doesn't reveal whether the email exists.
+  const ok = user ? await verifyPassword(body.password, user.password_hash) : (await hashPassword(body.password), false);
+  if (!user || !ok) return void res.status(401).json({ error: "That email and password don't match." });
+  createSession(res, req, user.id);
+  res.json({ user: toPublicUser(user) });
+});
+
+authRouter.post("/auth/logout", (req, res) => {
+  destroySession(req, res);
+  res.json({ ok: true });
+});
+
+authRouter.patch("/me", requireUser, (req, res) => {
+  const body = z.object({ displayName }).parse(req.body);
+  db.prepare("UPDATE users SET display_name = ? WHERE id = ?").run(body.displayName, req.user!.id);
+  res.json({ user: { ...req.user!, displayName: body.displayName } });
+});
+
+authRouter.post("/auth/password", requireUser, limiter, async (req, res) => {
+  const body = z.object({ current: z.string().max(200), next: password }).parse(req.body);
+  const user = db.prepare("SELECT * FROM users WHERE id = ?").get(req.user!.id) as User;
+  if (!(await verifyPassword(body.current, user.password_hash))) {
+    return void res.status(400).json({ error: "Your current password isn't right." });
+  }
+  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(await hashPassword(body.next), user.id);
+  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(user.id);
+  createSession(res, req, user.id);
+  res.json({ ok: true });
+});
+
+authRouter.post("/auth/forgot", limiter, async (req, res) => {
+  const body = z.object({ email }).parse(req.body);
+  const user = db.prepare("SELECT * FROM users WHERE email = ?").get(body.email) as User | undefined;
+  if (user) {
+    const token = randomToken();
+    db.prepare("INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
+      .run(sha256(token), user.id, Date.now() + 3600_000);
+    await sendPasswordReset(user.email, resetUrl(token)).catch((e) => console.error("[swiftlist] mail failed", e));
+  }
+  // Same answer either way so this can't be used to discover accounts.
+  res.json({ ok: true });
+});
+
+authRouter.post("/auth/reset", limiter, async (req, res) => {
+  const body = z.object({ token: z.string().min(10).max(200), password }).parse(req.body);
+  const row = db.prepare(
+    "SELECT * FROM password_resets WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
+  ).get(sha256(body.token), Date.now()) as { user_id: string; token_hash: string } | undefined;
+  if (!row) return void res.status(400).json({ error: "This reset link has expired. Ask for a new one." });
+  db.transaction(() => {
+    db.prepare("UPDATE password_resets SET used_at = ? WHERE token_hash = ?").run(Date.now(), row.token_hash);
+    db.prepare("DELETE FROM sessions WHERE user_id = ?").run(row.user_id);
+  })();
+  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(await hashPassword(body.password), row.user_id);
+  createSession(res, req, row.user_id);
+  res.json({ ok: true });
+});
