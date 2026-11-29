@@ -42,6 +42,17 @@ up after that is a normal user.
 Everything Swiftlist stores lives in `data/` (the SQLite database and cached product images).
 Back up that folder to back up everything.
 
+### On Ubuntu Server (or another Linux server)
+
+```bash
+git clone https://github.com/Scrapper1824/Swiftlist.git ~/Swiftlist
+sudo bash ~/Swiftlist/scripts/install-ubuntu.sh
+```
+
+That installs Node.js, sets Swiftlist up in `/opt/swiftlist` as a systemd service that starts on
+boot, and walks you through adding a deploy key so one-click updates work. See
+[docs/UBUNTU.md](docs/UBUNTU.md) for the firewall, HTTPS, moving data from Windows and backups.
+
 ### Updating
 
 Open **Admin** from your account menu (a dot on your avatar means an update is ready) and press
@@ -74,6 +85,7 @@ npm run typecheck
 | Variable | Default | What it does |
 |---|---|---|
 | `PORT` | `3000` | Port the server listens on |
+| `HOST` | empty | Address to listen on. Empty means all network interfaces; use `127.0.0.1` behind a reverse proxy on the same machine |
 | `PUBLIC_URL` | `http://localhost:3000` | Address family uses; goes into share links and reset emails |
 | `DATA_DIR` | `./data` | Where the database and images are stored |
 | `TRUST_PROXY` | `0` | Set to `1` behind nginx, Caddy, Cloudflare Tunnel, etc. |
@@ -95,4 +107,5 @@ Live updates use Server-Sent Events, which work through Caddy and nginx out of t
 
 ## Docs
 
-See [docs/PLAN.md](docs/PLAN.md) for the design, data model and roadmap.
+- [docs/UBUNTU.md](docs/UBUNTU.md): running on Ubuntu Server with systemd, ufw and HTTPS
+- [docs/PLAN.md](docs/PLAN.md): the design, data model and roadmap
