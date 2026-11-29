@@ -56,6 +56,14 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   res.status(500).json({ error: "Something went wrong on our side." });
 });
 
-app.listen(config.port, () => {
-  console.log(`🦊 Swiftlist is running on ${config.publicUrl} (port ${config.port})`);
+const server = config.host ? app.listen(config.port, config.host) : app.listen(config.port);
+server.on("listening", () => {
+  const where = config.host ? `${config.host}:${config.port}` : `port ${config.port}`;
+  console.log(`🦊 Swiftlist is running on ${config.publicUrl} (${where})`);
+});
+server.on("error", (err: NodeJS.ErrnoException) => {
+  if (err.code === "EADDRINUSE") console.error(`Port ${config.port} is already in use. Set PORT in .env to another port.`);
+  else if (err.code === "EACCES") console.error(`Not allowed to use port ${config.port}. Ports below 1024 need a reverse proxy; use 3000 instead.`);
+  else console.error(err);
+  process.exit(1);
 });

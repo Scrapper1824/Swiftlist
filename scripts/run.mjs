@@ -25,7 +25,11 @@ function log(msg) {
 
 function run(cmd, args) {
   log(`$ ${cmd} ${args.join(" ")}`);
-  const r = spawnSync(cmd, args, { cwd: root, encoding: "utf8", shell: isWin && cmd === "npm", windowsHide: true });
+  // A big maxBuffer: compiling better-sqlite3 from source on Linux prints a lot, and hitting
+  // the default 1 MB limit would kill npm halfway and look like a failed update.
+  const r = spawnSync(cmd, args, {
+    cwd: root, encoding: "utf8", shell: isWin && cmd === "npm", windowsHide: true, maxBuffer: 256 * 1024 * 1024,
+  });
   if (r.stdout) fs.appendFileSync(logFile, r.stdout);
   if (r.stderr) fs.appendFileSync(logFile, r.stderr);
   if (r.status !== 0) {
@@ -45,7 +49,9 @@ function currentHead() {
 }
 
 const build = () => {
-  run("npm", ["install", "--no-audit", "--no-fund"]);
+  // --include=dev: the build needs Vite and TypeScript even when NODE_ENV=production is set
+  // (for example in a systemd unit), which would otherwise make npm skip them.
+  run("npm", ["install", "--include=dev", "--no-audit", "--no-fund"]);
   run("npm", ["run", "build"]);
   // Remember which commit dist/ was built from, so a manual `git pull` triggers a rebuild.
   fs.writeFileSync(stampFile, currentHead() ?? "unknown");
@@ -87,6 +93,24 @@ function update() {
   }
   status.finishedAt = Date.now();
   fs.writeFileSync(path.join(dataDir, "update-status.json"), JSON.stringify(status));
+}
+
+// `node scripts/run.mjs --build-only` builds if needed and exits (used by the Linux installer).
+if (process.argv.includes("--build-only")) {
+  const why = needsBuild();
+  if (!why) {
+    console.log("🦊 Swiftlist is already built.");
+    process.exit(0);
+  }
+  log(why);
+  try {
+    build();
+    log("Build finished.");
+    process.exit(0);
+  } catch (e) {
+    log(`Build failed: ${e.message}`);
+    process.exit(1);
+  }
 }
 
 let crashes = [];

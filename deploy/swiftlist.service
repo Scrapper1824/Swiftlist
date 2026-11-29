@@ -1,0 +1,48 @@
+# systemd service for Swiftlist on Linux. scripts/install-ubuntu.sh fills in the @...@ values
+# and installs this as /etc/systemd/system/swiftlist.service.
+#
+# It runs the launcher (scripts/run.mjs), not the server directly: the launcher restarts the
+# server after a one-click update and rebuilds when it finds new code, all inside this service.
+
+[Unit]
+Description=Swiftlist wishlist app
+Documentation=https://github.com/Scrapper1824/Swiftlist/blob/main/docs/UBUNTU.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@APP_DIR@
+Environment=HOME=@HOME@
+Environment=PATH=@NODE_DIR@:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# Don't set NODE_ENV here: the launcher sets it for the server, and npm needs dev tools to build.
+ExecStart=@NODE@ scripts/run.mjs
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+UMask=0027
+
+# Hardening. Swiftlist may only write to its own folder (code, .env, data/) and its home
+# (npm cache, SSH deploy key). If you move DATA_DIR elsewhere, add it to ReadWritePaths.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ReadWritePaths=@APP_DIR@ @HOME@
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target
