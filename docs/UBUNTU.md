@@ -23,8 +23,10 @@ The installer:
 2. Creates a `swiftlist` system user. Swiftlist never runs as root.
 3. Clones the `main` branch of Swiftlist into `/opt/swiftlist` over HTTPS, writes
    `/opt/swiftlist/.env`, and builds it.
-4. Installs and starts the `swiftlist` systemd service.
-5. Opens the port in ufw if ufw is turned on.
+4. Sets up a hidden Chromium that Swiftlist uses for stores that turn away plain requests
+   (about 150 MB; skip it with `SKIP_BROWSER=1`).
+5. Installs and starts the `swiftlist` systemd service.
+6. Opens the port in ufw if ufw is turned on.
 
 When it finishes it prints the address, for example `http://192.168.1.50:3000`. Open it from any
 device on your network and create the admin account.
@@ -43,6 +45,7 @@ Put these in front of the command, for example `sudo PORT=8080 bash scripts/inst
 | `HOST` | empty (all network interfaces) | Use `127.0.0.1` when a reverse proxy runs on the same server |
 | `PUBLIC_URL` | `http://<server IP>:<PORT>` | Address that goes into share links |
 | `APP_DIR` | `/opt/swiftlist` | Where Swiftlist is installed |
+| `SKIP_BROWSER` | `0` | `1` skips the hidden Chromium used for stores that block plain requests |
 | `REPO_URL` | `https://github.com/Scrapper1824/Swiftlist.git` | Where to clone from. An SSH URL (`git@github.com:…`) makes the installer set up a read-only deploy key, for a private fork. |
 
 ## 2. Everyday commands
@@ -172,6 +175,14 @@ sudo systemctl start swiftlist
 ```
 
 ## Troubleshooting
+
+- **Some store links only get a name, no price or picture.** That store turns away plain
+  requests. Admin → **Store reader** says whether the hidden browser is set up. Installed before
+  it existed? Run this once, then press **try again** on those items:
+  ```bash
+  cd /opt/swiftlist && sudo bash scripts/install-browser.sh
+  ```
+  Some stores block hidden browsers too; for those, add the details by hand.
 
 - **Installed earlier from the private repo with a deploy key?** That keeps working. To switch to
   the public HTTPS address (and delete the deploy key on GitHub afterwards):

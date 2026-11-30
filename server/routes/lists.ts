@@ -6,7 +6,7 @@ import { config } from "../config.js";
 import { db, type Item, type List, type Share } from "../db.js";
 import { publish, subscribe } from "../events.js";
 import { AmazonImportError, fetchAmazonList, parseSavedAmazonList } from "../scraper/amazonList.js";
-import { cacheImage, normalizeUrl, saveDataImage, scrapeProduct } from "../scraper/index.js";
+import { cacheImage, normalizeUrl, guessTitle, saveDataImage, ScrapeError, scrapeProduct } from "../scraper/index.js";
 
 export const listsRouter = Router();
 
@@ -75,14 +75,14 @@ export async function enrichItem(itemId: string) {
     // Don't overwrite fields the owner already edited by hand.
     db.prepare(
       `UPDATE items SET
-         title = CASE WHEN title = '' THEN ? ELSE title END,
+         title = CASE WHEN title IN ('', ?, ?) THEN ? ELSE title END,
          price_cents = ?, currency = ?,
          image_url = COALESCE(?, image_url),
          store_name = COALESCE(store_name, ?),
          fetch_status = 'ok', updated_at = ?
        WHERE id = ?`,
     ).run(
-      meta.title ?? hostTitle(item.url), meta.priceCents ?? current.price_cents, meta.currency ?? current.currency,
+      hostTitle(item.url), guessTitle(item.url) ?? "", meta.title ?? hostTitle(item.url), meta.priceCents ?? current.price_cents, meta.currency ?? current.currency,
       image, meta.storeName, now, itemId,
     );
     if (meta.priceCents != null) {
@@ -90,15 +90,32 @@ export async function enrichItem(itemId: string) {
     }
   } catch (err) {
     console.warn(`[swiftlist] couldn't read ${item.url}: ${(err as Error).message}`);
+    const partial = err instanceof ScrapeError ? err.partial : { title: null, storeName: null };
     db.prepare(
-      "UPDATE items SET fetch_status = 'failed', title = CASE WHEN title = '' THEN ? ELSE title END, updated_at = ? WHERE id = ?",
-    ).run(hostTitle(item.url), Date.now(), itemId);
+      `UPDATE items SET fetch_status = 'failed',
+         title = CASE WHEN title = '' OR title = ? THEN ? ELSE title END,
+         store_name = COALESCE(store_name, ?), updated_at = ?
+       WHERE id = ?`,
+    ).run(hostTitle(item.url), partial.title ?? hostTitle(item.url), partial.storeName, Date.now(), itemId);
   }
   const updated = getItem(itemId);
   if (updated) emitItem(updated, "item.updated");
 }
 
-function hostTitle(url: string) {
+/** Gives items that failed to load another go, a few seconds apart, e.g. after an update fixed the store. */
+export async function retryFailedItems(maxAgeDays = 30) {
+  const since = Date.now() - maxAgeDays * 24 * 3600_000;
+  const ids = db
+    .prepare("SELECT id FROM items WHERE fetch_status = 'failed' AND url IS NOT NULL AND url != '' AND created_at >= ? LIMIT 200")
+    .all(since) as { id: string }[];
+  for (const { id } of ids) {
+    await enrichItem(id);
+    await new Promise((r) => setTimeout(r, 4000));
+  }
+}
+
+/** The name an item gets while its real one is unknown. */
+export function hostTitle(url: string) {
   try {
     return `Item from ${new URL(url).hostname.replace(/^www\./, "")}`;
   } catch {

@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { imagesDir } from "../config.js";
 import { parseProduct, prettyHost, type ProductMeta } from "./parse.js";
+import { browserFetch } from "./browser.js";
 import { looksLikeShopify, parseShopifyProduct, shopifyJsonUrl } from "./shopify.js";
 import { safeFetch } from "./safeFetch.js";
 
@@ -59,10 +60,80 @@ export async function scrapeProduct(rawUrl: string): Promise<ProductMeta & { fin
     }
   }
 
-  if (!meta) throw pageError ?? new Error("Couldn't read that page.");
+  // Still blocked or thin: open the link in a hidden browser, like a person would.
+  if (!meta || meta.priceCents == null || !meta.imageUrl) {
+    const viaBrowser = await fromBrowser(url, jsonUrl, variant);
+    if (viaBrowser) {
+      finalUrl = viaBrowser.finalUrl;
+      meta = {
+        title: viaBrowser.title ?? meta?.title ?? null,
+        priceCents: viaBrowser.priceCents ?? meta?.priceCents ?? null,
+        currency: viaBrowser.priceCents != null ? viaBrowser.currency : meta?.currency ?? null,
+        imageUrl: viaBrowser.imageUrl ?? meta?.imageUrl ?? null,
+        storeName: meta?.storeName ?? viaBrowser.storeName,
+      };
+      if (meta.priceCents != null && !meta.currency && jsonUrl) meta.currency = (await shopifyStore(jsonUrl)).currency;
+      if (meta.priceCents == null) meta.currency = null;
+    }
+  }
+
+  if (!meta) {
+    // Blocked everywhere: still give the item a readable name and the store's real name.
+    const err = new ScrapeError(pageError?.message ?? "Couldn't read that page.");
+    err.partial = {
+      title: guessTitle(url),
+      storeName: jsonUrl ? (await shopifyStore(jsonUrl)).name : null,
+    };
+    throw err;
+  }
   cache.set(url, { at: Date.now(), meta });
   if (cache.size > 2000) cache.delete(cache.keys().next().value!);
   return { ...meta, finalUrl: normalizeUrl(finalUrl) };
+}
+
+async function fromBrowser(url: string, jsonUrl: string | null, variant: string | null) {
+  const page = await browserFetch(url, jsonUrl ? new URL(jsonUrl).pathname : null);
+  if (!page) return null;
+  const parsed = parseProduct(page.html, page.url);
+  const shop = parseShopifyProduct(page.productJson, variant);
+  // A bot-check page that never let us through has no product details, only its own <title>.
+  const real = shop || parsed.priceCents != null || parsed.imageUrl;
+  if (!real) return null;
+  return {
+    finalUrl: page.url,
+    title: shop?.title ?? parsed.title,
+    priceCents: shop?.priceCents ?? parsed.priceCents,
+    currency: parsed.currency,
+    imageUrl: shop?.imageUrl ?? parsed.imageUrl,
+    storeName: parsed.storeName,
+  };
+}
+
+/** Thrown when a link can't be read; `partial` holds whatever could still be worked out. */
+export class ScrapeError extends Error {
+  partial: { title: string | null; storeName: string | null } = { title: null, storeName: null };
+}
+
+/** A readable name from a product link's address, for when the store shares nothing. */
+export function guessTitle(url: string): string | null {
+  const handle = shopifyJsonUrl(url)?.match(/\/products\/([^/]+)\.js$/)?.[1];
+  return handle ? titleFromHandle(handle) : null;
+}
+
+/** "gaggia-classic-e24" -> "Gaggia Classic E24" */
+export function titleFromHandle(handle: string): string | null {
+  let text = handle;
+  try {
+    text = decodeURIComponent(handle);
+  } catch {
+    /* keep as is */
+  }
+  const words = text.split(/[-_+\s]+/).filter(Boolean);
+  if (!words.length) return null;
+  return words
+    .map((w) => (/\d/.test(w) && w.length <= 6 ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
+    .join(" ")
+    .slice(0, 300);
 }
 
 async function fetchJson(url: string): Promise<unknown> {

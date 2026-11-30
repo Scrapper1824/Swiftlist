@@ -8,6 +8,8 @@ const productJson = JSON.parse(fixture("shopify-product.json"));
 
 vi.mock("../server/config.js", () => ({ imagesDir: "/tmp" }));
 const safeFetch = vi.fn();
+const browserFetch = vi.fn(async (..._a: unknown[]) => null as unknown);
+vi.mock("../server/scraper/browser.js", () => ({ browserFetch: (...a: unknown[]) => browserFetch(...a) }));
 vi.mock("../server/scraper/safeFetch.js", () => ({ safeFetch: (...a: unknown[]) => safeFetch(...a) }));
 
 const reply = (status: number, contentType: string, body: string, url = "") => ({
@@ -22,6 +24,17 @@ describe("shopifyJsonUrl", () => {
     ["https://example.com/p/mug", null],
     ["https://example.com/products/mug/reviews", null],
   ])("%s", (input, out) => expect(shopifyJsonUrl(input)).toBe(out));
+});
+
+describe("titleFromHandle", () => {
+  it.each([
+    ["gaggia-classic-e24", "Gaggia Classic E24"],
+    ["mens-tree-runners", "Mens Tree Runners"],
+    ["caf%C3%A9-mug", "Café Mug"],
+  ])("%s", async (h, out) => {
+    const { titleFromHandle } = await import("../server/scraper/index");
+    expect(titleFromHandle(h)).toBe(out);
+  });
 });
 
 describe("parseShopifyProduct", () => {
@@ -53,6 +66,8 @@ describe("scrapeProduct on Shopify stores", () => {
   const link = "https://www.wholelattelove.com/products/gaggia-classic-e24?variant=43085101236278";
   beforeEach(() => {
     safeFetch.mockReset();
+    browserFetch.mockReset();
+    browserFetch.mockResolvedValue(null);
     vi.resetModules();
   });
 
@@ -83,6 +98,49 @@ describe("scrapeProduct on Shopify stores", () => {
     );
     const { scrapeProduct } = await import("../server/scraper/index");
     expect(await scrapeProduct(link)).toMatchObject({ priceCents: 59900, currency: "USD", storeName: "Whole Latte Love" });
+  });
+
+  it("names the item from its link when the store blocks everything", async () => {
+    safeFetch.mockImplementation(async (url: string) =>
+      url.endsWith("/meta.json")
+        ? reply(200, "application/json", '{"name":"Whole Latte Love","currency":"USD"}')
+        : reply(url.endsWith(".js") ? 429 : 403, "application/json", '{"errors":"too many"}', url),
+    );
+    const { scrapeProduct, ScrapeError } = await import("../server/scraper/index");
+    const err = await scrapeProduct(link).catch((e) => e);
+    expect(err).toBeInstanceOf(ScrapeError);
+    expect(err.message).toContain("(403)");
+    expect(err.partial).toEqual({ title: "Gaggia Classic E24", storeName: "Whole Latte Love" });
+  });
+
+  it("opens blocked links in the hidden browser", async () => {
+    safeFetch.mockImplementation(async (url: string) =>
+      url.endsWith("/meta.json")
+        ? reply(200, "application/json", '{"name":"Whole Latte Love","currency":"USD"}')
+        : reply(url.endsWith(".js") ? 429 : 403, "text/html", "blocked", url),
+    );
+    browserFetch.mockResolvedValue({
+      url: link,
+      html: `<html><head><meta property="og:site_name" content="Whole Latte Love">
+        <meta property="og:title" content="Gaggia Classic Pro E24 Espresso Machine">
+        <meta property="og:price:amount" content="499.0"><meta property="og:price:currency" content="USD"></head></html>`,
+      productJson: productJson,
+    });
+    const { scrapeProduct } = await import("../server/scraper/index");
+    const p = await scrapeProduct(link);
+    expect(browserFetch).toHaveBeenCalledWith(link, "/products/gaggia-classic-e24.js");
+    expect(p).toMatchObject({
+      title: "Gaggia Classic Pro E24 Espresso Machine - Classic Blue / Olive Wood",
+      priceCents: 59900, currency: "USD", storeName: "Whole Latte Love",
+    });
+    expect(p.imageUrl).toContain("Blue-Olive");
+  });
+
+  it("ignores a browser page that is still the bot check", async () => {
+    safeFetch.mockResolvedValue(reply(403, "text/html", "denied"));
+    browserFetch.mockResolvedValue({ url: "https://example.com/item/42", html: "<title>Just a moment...</title>", productJson: null });
+    const { scrapeProduct } = await import("../server/scraper/index");
+    await expect(scrapeProduct("https://example.com/item/42")).rejects.toThrow("(403)");
   });
 
   it("reports the page error when nothing works", async () => {
