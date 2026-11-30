@@ -13,7 +13,7 @@ export function normalizeUrl(raw: string): string {
   const u = new URL(raw.trim());
   u.hash = "";
   for (const p of [...u.searchParams.keys()]) {
-    if (/^(utm_|fbclid|gclid|mc_|ref_?$|tag$|psc$|_encoding$)/i.test(p)) u.searchParams.delete(p);
+    if (/^(utm_|fbclid|gclid|mc_|ref_?$|tag$|psc$|_encoding$|__shopify_bv)/i.test(p)) u.searchParams.delete(p);
   }
   return u.toString();
 }
@@ -47,14 +47,14 @@ export async function scrapeProduct(rawUrl: string): Promise<ProductMeta & { fin
     const shop = await fetchShopify(jsonUrl, variant);
     if (shop) {
       const host = new URL(finalUrl).hostname;
+      const store = meta ? null : await shopifyStore(jsonUrl);
       meta = {
         title: shop.title ?? meta?.title ?? null,
         priceCents: shop.priceCents ?? meta?.priceCents ?? null,
-        currency: meta?.currency ?? shop.currency ?? null,
+        currency: meta?.currency ?? store?.currency ?? null,
         imageUrl: shop.imageUrl ?? meta?.imageUrl ?? null,
-        storeName: meta?.storeName ?? prettyHost(host),
+        storeName: meta?.storeName ?? store?.name ?? prettyHost(host),
       };
-      if (meta.priceCents != null && !meta.currency) meta.currency = await shopifyCurrency(jsonUrl);
       if (meta.priceCents == null) meta.currency = null;
     }
   }
@@ -62,7 +62,7 @@ export async function scrapeProduct(rawUrl: string): Promise<ProductMeta & { fin
   if (!meta) throw pageError ?? new Error("Couldn't read that page.");
   cache.set(url, { at: Date.now(), meta });
   if (cache.size > 2000) cache.delete(cache.keys().next().value!);
-  return { ...meta, finalUrl };
+  return { ...meta, finalUrl: normalizeUrl(finalUrl) };
 }
 
 async function fetchJson(url: string): Promise<unknown> {
@@ -76,14 +76,16 @@ async function fetchJson(url: string): Promise<unknown> {
 }
 
 async function fetchShopify(jsonUrl: string, variant: string | null) {
-  const shop = parseShopifyProduct(await fetchJson(jsonUrl), variant);
-  return shop ? { ...shop, currency: null as string | null } : null;
+  return parseShopifyProduct(await fetchJson(jsonUrl), variant);
 }
 
-/** The product JSON has no currency; the store's cart reports the one it prices in. */
-async function shopifyCurrency(jsonUrl: string): Promise<string | null> {
-  const cart = (await fetchJson(new URL("/cart.js", jsonUrl).toString())) as { currency?: unknown } | null;
-  return typeof cart?.currency === "string" && /^[A-Z]{3}$/.test(cart.currency) ? cart.currency : null;
+/** When the page was blocked, the store's /meta.json still gives its real name and currency. */
+async function shopifyStore(jsonUrl: string): Promise<{ name: string | null; currency: string | null }> {
+  const m = (await fetchJson(new URL("/meta.json", jsonUrl).toString())) as { name?: unknown; currency?: unknown } | null;
+  return {
+    name: typeof m?.name === "string" && m.name.trim() ? m.name.trim().slice(0, 60) : null,
+    currency: typeof m?.currency === "string" && /^[A-Z]{3}$/.test(m.currency) ? m.currency : null,
+  };
 }
 
 const EXT: Record<string, string> = {

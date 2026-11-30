@@ -59,15 +59,16 @@ describe("scrapeProduct on Shopify stores", () => {
   it("still fills the item when the page itself is blocked", async () => {
     safeFetch.mockImplementation(async (url: string) => {
       if (url.endsWith(".js") && url.includes("/products/")) return reply(200, "application/javascript", JSON.stringify(productJson));
-      if (url.endsWith("/cart.js")) return reply(200, "application/json", '{"currency":"USD"}');
-      return reply(403, "text/html", "<html>Access denied</html>", url);
+      if (url.endsWith("/meta.json")) return reply(200, "application/json", '{"name":"Whole Latte Love","currency":"USD"}');
+      return reply(403, "text/html", "<html>Access denied</html>", url + "&__shopify_bv_challenge=abc");
     });
     const { scrapeProduct } = await import("../server/scraper/index");
     const p = await scrapeProduct(link);
     expect(p).toMatchObject({
       title: "Gaggia Classic Pro E24 Espresso Machine - Classic Blue / Olive Wood",
-      priceCents: 59900, currency: "USD", storeName: "Wholelattelove",
+      priceCents: 59900, currency: "USD", storeName: "Whole Latte Love",
     });
+    expect(p.finalUrl).not.toContain("challenge");
     expect(p.imageUrl).toContain("Blue-Olive");
   });
 
