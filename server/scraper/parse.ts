@@ -226,14 +226,10 @@ function absolutize(u: string | null | undefined, base: string): string | null {
 const clean = (s: string | null | undefined, max = 300) =>
   s ? s.replace(/\s+/g, " ").trim().slice(0, max) || null : null;
 
-/**
- * A "was" price only means something when it is above what the item costs now. More than 80% off
- * is almost always a number from somewhere else on the page, so it is not shown.
- */
-export const MAX_DISCOUNT = 0.8;
+/** A "was" price only means something when it is above what the item costs now. */
 export function onlyIfHigher(list: number | null | undefined, price: number | null | undefined): number | null {
   if (list == null || price == null || !(list > price)) return null;
-  return price >= list * (1 - MAX_DISCOUNT) ? list : null;
+  return list;
 }
 
 /** Shopify's stock themes mark a sale with .price--on-sale and show the regular price in a <s>. */

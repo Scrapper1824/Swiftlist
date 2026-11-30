@@ -58,9 +58,9 @@ describe("original price on items", () => {
     expect(serializeItem(item("a"))).toMatchObject({ priceCents: 89900, originalPriceCents: 129900, onSale: true });
   });
 
-  it("hides an implausible discount of more than 80%", () => {
+  it("shows a big discount", () => {
     addItem("a", { price_cents: 2999, list_price_cents: 32500 });
-    expect(serializeItem(item("a"))).toMatchObject({ originalPriceCents: null, onSale: false });
+    expect(serializeItem(item("a"))).toMatchObject({ originalPriceCents: 32500, onSale: true });
   });
 
   it("hides a regular price that is no longer above the price", () => {

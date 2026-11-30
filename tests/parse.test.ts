@@ -178,10 +178,10 @@ describe("original (regular) price of sale items", () => {
     expect(p.listPriceCents).toBe(3999);
   });
 
-  it("drops a discount of more than 80% as a wrong number", () => {
+  it("shows big discounts too, when the store really marks them", () => {
     const p = parseProduct(page(`
       <meta property="product:price:amount" content="29.99"><meta property="product:original_price:amount" content="325">`), "https://shop.example.com/p");
-    expect(p.listPriceCents).toBeNull();
+    expect(p.listPriceCents).toBe(32500);
   });
 
   it("drops a regular price that isn't above the price", () => {
