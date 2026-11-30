@@ -59,7 +59,12 @@ export async function safeFetch(
     if (net.isIP(url.hostname.replace(/^\[|\]$/g, "")) && isPrivateAddress(url.hostname.replace(/^\[|\]$/g, ""))) {
       throw new Error("That address isn't allowed.");
     }
-    const res = await request(url, { maxBytes, timeoutMs, accept });
+    let res = await request(url, { maxBytes, timeoutMs, accept });
+    // Busy or rate-limiting stores often answer fine a moment later.
+    if (res.status === 429 || res.status === 503) {
+      await new Promise((r) => setTimeout(r, 1200));
+      res = await request(url, { maxBytes, timeoutMs, accept });
+    }
     if (res.status >= 300 && res.status < 400 && res.location) {
       url = new URL(res.location, url);
       continue;
@@ -86,6 +91,19 @@ function request(
           Accept: accept,
           "Accept-Language": "en-US,en;q=0.9",
           "Accept-Encoding": "gzip, deflate, br",
+          // Look like a normal browser tab; many store firewalls turn away requests without these.
+          ...(accept.startsWith("text/html")
+            ? {
+                "Sec-Ch-Ua": '"Chromium";v="131", "Not_A Brand";v="24", "Google Chrome";v="131"',
+                "Sec-Ch-Ua-Mobile": "?0",
+                "Sec-Ch-Ua-Platform": '"Windows"',
+                "Sec-Fetch-Dest": "document",
+                "Sec-Fetch-Mode": "navigate",
+                "Sec-Fetch-Site": "none",
+                "Sec-Fetch-User": "?1",
+                "Upgrade-Insecure-Requests": "1",
+              }
+            : {}),
         },
       },
       (res) => {
