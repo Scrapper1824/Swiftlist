@@ -24,6 +24,17 @@ describe("shopifyJsonUrl", () => {
   ])("%s", (input, out) => expect(shopifyJsonUrl(input)).toBe(out));
 });
 
+describe("titleFromHandle", () => {
+  it.each([
+    ["gaggia-classic-e24", "Gaggia Classic E24"],
+    ["mens-tree-runners", "Mens Tree Runners"],
+    ["caf%C3%A9-mug", "Café Mug"],
+  ])("%s", async (h, out) => {
+    const { titleFromHandle } = await import("../server/scraper/index");
+    expect(titleFromHandle(h)).toBe(out);
+  });
+});
+
 describe("parseShopifyProduct", () => {
   it("uses the variant picked in the link", () => {
     expect(parseShopifyProduct(productJson, "43085101236278")).toEqual({
@@ -83,6 +94,19 @@ describe("scrapeProduct on Shopify stores", () => {
     );
     const { scrapeProduct } = await import("../server/scraper/index");
     expect(await scrapeProduct(link)).toMatchObject({ priceCents: 59900, currency: "USD", storeName: "Whole Latte Love" });
+  });
+
+  it("names the item from its link when the store blocks everything", async () => {
+    safeFetch.mockImplementation(async (url: string) =>
+      url.endsWith("/meta.json")
+        ? reply(200, "application/json", '{"name":"Whole Latte Love","currency":"USD"}')
+        : reply(url.endsWith(".js") ? 429 : 403, "application/json", '{"errors":"too many"}', url),
+    );
+    const { scrapeProduct, ScrapeError } = await import("../server/scraper/index");
+    const err = await scrapeProduct(link).catch((e) => e);
+    expect(err).toBeInstanceOf(ScrapeError);
+    expect(err.message).toContain("(403)");
+    expect(err.partial).toEqual({ title: "Gaggia Classic E24", storeName: "Whole Latte Love" });
   });
 
   it("reports the page error when nothing works", async () => {

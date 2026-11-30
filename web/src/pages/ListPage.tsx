@@ -171,6 +171,19 @@ export function ListPage() {
   const nav = useNavigate();
   const [list, setList] = useState<List | null>(null);
   const [items, setItems] = useState<Item[] | null>(null);
+  const retryItem = useCallback((item: Item) => {
+    setItems((xs) => (xs ? upsert(xs, { ...item, fetchStatus: "pending" }) : xs));
+    api<{ item: Item }>(`/items/${item.id}/refresh`, { method: "POST", body: {} })
+      .then((r) => {
+        setItems((xs) => (xs ? upsert(xs, r.item) : xs));
+        if (r.item.fetchStatus === "ok") toast.success("Details filled in.");
+        else toast.error("The store still isn't sharing its details. You can add them by hand.");
+      })
+      .catch((err) => {
+        setItems((xs) => (xs ? upsert(xs, item) : xs));
+        toast.error((err as Error).message);
+      });
+  }, []);
   const [editing, setEditing] = useState<Item | null>(null);
   const [sharing, setSharing] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -299,7 +312,8 @@ export function ListPage() {
             <motion.div layout className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
               <AnimatePresence mode="popLayout">
                 {sorted.map((item) => (
-                  <ItemCard key={item.id} item={item} isNew={newIds.has(item.id)} onEdit={() => setEditing(item)} />
+                  <ItemCard key={item.id} item={item} isNew={newIds.has(item.id)} onEdit={() => setEditing(item)}
+                    onRetry={() => retryItem(item)} />
                 ))}
               </AnimatePresence>
             </motion.div>

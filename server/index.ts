@@ -9,7 +9,7 @@ import { config, imagesDir } from "./config.js";
 import { migrate } from "./db.js";
 import { adminRouter } from "./routes/admin.js";
 import { authRouter } from "./routes/auth.js";
-import { listsRouter } from "./routes/lists.js";
+import { listsRouter, retryFailedItems } from "./routes/lists.js";
 import { sharedRouter } from "./routes/shared.js";
 import { getVersion } from "./updater.js";
 
@@ -65,6 +65,8 @@ const server = config.host ? app.listen(config.port, config.host) : app.listen(c
 server.on("listening", () => {
   const where = config.host ? `${config.host}:${config.port}` : `port ${config.port}`;
   console.log(`🦊 Swiftlist is running on ${config.publicUrl} (${where})`);
+  // Items that couldn't be read before (often fixed by an update) get one more try after each start.
+  setTimeout(() => void retryFailedItems().catch((e) => console.warn("[swiftlist] retry failed items:", e)), 20_000).unref();
 });
 server.on("error", (err: NodeJS.ErrnoException) => {
   if (err.code === "EADDRINUSE") console.error(`Port ${config.port} is already in use. Set PORT in .env to another port.`);

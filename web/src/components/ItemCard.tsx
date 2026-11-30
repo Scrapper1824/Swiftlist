@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { AlertCircle, Check, ExternalLink, Gift, PawPrint, Pencil, TrendingDown } from "lucide-react";
+import { AlertCircle, Check, ExternalLink, Gift, PawPrint, Pencil, RefreshCw, TrendingDown } from "lucide-react";
 import type { Claim, Item } from "../lib/api";
 import { formatPrice, hostOf, PRIORITIES } from "../lib/format";
 import { Fox } from "./Fox";
@@ -9,6 +9,8 @@ type Props = {
   item: Item;
   isNew?: boolean;
   onEdit?: () => void;
+  /** Owner only: fetch the store's details again. */
+  onRetry?: () => void;
   // Shared view
   claims?: Claim[];
   meId?: string | null;
@@ -17,7 +19,7 @@ type Props = {
   onUnclaim?: () => void;
 };
 
-export function ItemCard({ item, isNew, onEdit, claims, meId, canClaim, onClaim, onUnclaim }: Props) {
+export function ItemCard({ item, isNew, onEdit, onRetry, claims, meId, canClaim, onClaim, onUnclaim }: Props) {
   const price = formatPrice(item.priceCents, item.currency);
   const was = formatPrice(item.originalPriceCents, item.currency);
   const pending = item.fetchStatus === "pending";
@@ -75,11 +77,16 @@ export function ItemCard({ item, isNew, onEdit, claims, meId, canClaim, onClaim,
       <div className="flex flex-1 flex-col gap-2 p-4">
         <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
           <span className="truncate">{item.storeName ?? hostOf(item.url) ?? "Added by hand"}</span>
-          {item.fetchStatus === "failed" && (
+          {item.fetchStatus === "failed" && (onRetry ? (
+            <button onClick={onRetry} title="The store didn't share its details last time. Tap to try again."
+              className="inline-flex items-center gap-1 rounded-full normal-case tracking-normal text-fox transition hover:brightness-110">
+              <RefreshCw className="size-3.5" /> try again
+            </button>
+          ) : (
             <span className="inline-flex items-center gap-1 normal-case tracking-normal text-fox" title="The store didn't share its details. You can fill them in by hand.">
               <AlertCircle className="size-3.5" /> add details
             </span>
-          )}
+          ))}
         </div>
         {pending ? (
           <div className="space-y-2"><div className="skeleton h-4 w-4/5 rounded" /><div className="skeleton h-4 w-2/5 rounded" /></div>

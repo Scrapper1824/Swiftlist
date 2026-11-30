@@ -59,10 +59,45 @@ export async function scrapeProduct(rawUrl: string): Promise<ProductMeta & { fin
     }
   }
 
-  if (!meta) throw pageError ?? new Error("Couldn't read that page.");
+  if (!meta) {
+    // Blocked everywhere: still give the item a readable name and the store's real name.
+    const err = new ScrapeError(pageError?.message ?? "Couldn't read that page.");
+    err.partial = {
+      title: guessTitle(url),
+      storeName: jsonUrl ? (await shopifyStore(jsonUrl)).name : null,
+    };
+    throw err;
+  }
   cache.set(url, { at: Date.now(), meta });
   if (cache.size > 2000) cache.delete(cache.keys().next().value!);
   return { ...meta, finalUrl: normalizeUrl(finalUrl) };
+}
+
+/** Thrown when a link can't be read; `partial` holds whatever could still be worked out. */
+export class ScrapeError extends Error {
+  partial: { title: string | null; storeName: string | null } = { title: null, storeName: null };
+}
+
+/** A readable name from a product link's address, for when the store shares nothing. */
+export function guessTitle(url: string): string | null {
+  const handle = shopifyJsonUrl(url)?.match(/\/products\/([^/]+)\.js$/)?.[1];
+  return handle ? titleFromHandle(handle) : null;
+}
+
+/** "gaggia-classic-e24" -> "Gaggia Classic E24" */
+export function titleFromHandle(handle: string): string | null {
+  let text = handle;
+  try {
+    text = decodeURIComponent(handle);
+  } catch {
+    /* keep as is */
+  }
+  const words = text.split(/[-_+\s]+/).filter(Boolean);
+  if (!words.length) return null;
+  return words
+    .map((w) => (/\d/.test(w) && w.length <= 6 ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
+    .join(" ")
+    .slice(0, 300);
 }
 
 async function fetchJson(url: string): Promise<unknown> {
