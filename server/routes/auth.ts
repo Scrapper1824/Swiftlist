@@ -2,13 +2,17 @@ import crypto from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
 import {
-  createSession, destroySession, hashPassword, randomToken, rateLimit, requireUser, resetUrl, sha256, toPublicUser, verifyPassword,
+  counter, createSession, destroySession, hashPassword, needsRehash, randomToken, rateLimit, requireUser, resetUrl, sha256, toPublicUser,
+  verifyPassword,
 } from "../auth.js";
 import { db, userCount, type User } from "../db.js";
 import { sendPasswordReset } from "../mail.js";
 
 export const authRouter = Router();
 const limiter = rateLimit(10, 60_000);
+// Per-account brake on top of the per-address one, so guessing from many addresses stays slow too.
+const loginFailures = counter(10, 15 * 60_000);
+const forgotPerEmail = counter(3, 60 * 60_000);
 
 const email = z.string().trim().toLowerCase().email("Enter a valid email address.").max(200);
 const password = z.string().min(8, "Use at least 8 characters.").max(200);
@@ -56,9 +60,17 @@ authRouter.post("/auth/signup", limiter, async (req, res) => {
 authRouter.post("/auth/login", limiter, async (req, res) => {
   const body = z.object({ email, password: z.string().max(200) }).parse(req.body);
   const user = db.prepare("SELECT * FROM users WHERE email = ?").get(body.email) as User | undefined;
+  if (!loginFailures.hit(body.email)) {
+    res.setHeader("Retry-After", "900");
+    return void res.status(429).json({ error: "Too many tries for this account. Wait 15 minutes, or reset your password." });
+  }
   // Always run a hash so response time doesn't reveal whether the email exists.
   const ok = user ? await verifyPassword(body.password, user.password_hash) : (await hashPassword(body.password), false);
   if (!user || !ok) return void res.status(401).json({ error: "That email and password don't match." });
+  loginFailures.clear(body.email);
+  if (needsRehash(user.password_hash)) {
+    db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(await hashPassword(body.password), user.id);
+  }
   createSession(res, req, user.id);
   res.json({ user: toPublicUser(user) });
 });
@@ -81,7 +93,9 @@ authRouter.post("/auth/password", requireUser, limiter, async (req, res) => {
     return void res.status(400).json({ error: "Your current password isn't right." });
   }
   db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(await hashPassword(body.next), user.id);
+  // Sign out everywhere else and void any reset links still in someone's inbox.
   db.prepare("DELETE FROM sessions WHERE user_id = ?").run(user.id);
+  db.prepare("DELETE FROM password_resets WHERE user_id = ?").run(user.id);
   createSession(res, req, user.id);
   res.json({ ok: true });
 });
@@ -89,11 +103,12 @@ authRouter.post("/auth/password", requireUser, limiter, async (req, res) => {
 authRouter.post("/auth/forgot", limiter, async (req, res) => {
   const body = z.object({ email }).parse(req.body);
   const user = db.prepare("SELECT * FROM users WHERE email = ?").get(body.email) as User | undefined;
-  if (user) {
+  if (user && forgotPerEmail.hit(user.email)) {
     const token = randomToken();
     db.prepare("INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
       .run(sha256(token), user.id, Date.now() + 3600_000);
-    await sendPasswordReset(user.email, resetUrl(token)).catch((e) => console.error("[swiftlist] mail failed", e));
+    // Don't wait for the mail server: a slower answer would give away that the account exists.
+    void sendPasswordReset(user.email, resetUrl(token)).catch((e) => console.error("[swiftlist] mail failed", e));
   }
   // Same answer either way so this can't be used to discover accounts.
   res.json({ ok: true });
@@ -105,11 +120,19 @@ authRouter.post("/auth/reset", limiter, async (req, res) => {
     "SELECT * FROM password_resets WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
   ).get(sha256(body.token), Date.now()) as { user_id: string; token_hash: string } | undefined;
   if (!row) return void res.status(400).json({ error: "This reset link has expired. Ask for a new one." });
-  db.transaction(() => {
-    db.prepare("UPDATE password_resets SET used_at = ? WHERE token_hash = ?").run(Date.now(), row.token_hash);
+  const hash = await hashPassword(body.password);
+  // Use up the link, set the password and sign out everywhere in one step. Only the request that
+  // actually used the link gets through, even if it is opened twice at the same moment.
+  const used = db.transaction(() => {
+    const r = db.prepare("UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL").run(Date.now(), row.token_hash);
+    if (r.changes !== 1) return false;
+    db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hash, row.user_id);
     db.prepare("DELETE FROM sessions WHERE user_id = ?").run(row.user_id);
-  })();
-  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(await hashPassword(body.password), row.user_id);
+    db.prepare("DELETE FROM password_resets WHERE user_id = ? AND token_hash != ?").run(row.user_id, row.token_hash);
+    return true;
+  }).immediate();
+  if (!used) return void res.status(400).json({ error: "This reset link has expired. Ask for a new one." });
+  loginFailures.clear((db.prepare("SELECT email FROM users WHERE id = ?").get(row.user_id) as { email: string }).email);
   createSession(res, req, row.user_id);
   res.json({ ok: true });
 });

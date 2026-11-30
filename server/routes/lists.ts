@@ -4,7 +4,7 @@ import { z } from "zod";
 import { randomToken, rateLimit, requireUser } from "../auth.js";
 import { config } from "../config.js";
 import { db, type Item, type List, type Share } from "../db.js";
-import { publish, subscribe } from "../events.js";
+import { disconnect, publish, subscribe } from "../events.js";
 import { AmazonImportError, fetchAmazonList, parseSavedAmazonList } from "../scraper/amazonList.js";
 import { cacheImage, normalizeUrl, guessTitle, saveDataImage, ScrapeError, scrapeProduct } from "../scraper/index.js";
 
@@ -194,13 +194,14 @@ listsRouter.delete("/lists/:id", (req, res) => {
   if (!list) return;
   db.prepare("DELETE FROM lists WHERE id = ?").run(list.id);
   publish(list.id, "list.deleted", { id: list.id });
+  disconnect({ listId: list.id });
   res.json({ ok: true });
 });
 
 listsRouter.get("/lists/:id/events", (req, res) => {
   const list = ownedList(req, res);
   if (!list) return;
-  subscribe({ res, listId: list.id, audience: "owner", name: req.user!.displayName, userId: req.user!.id });
+  subscribe({ res, listId: list.id, audience: "owner", name: req.user!.displayName, userId: req.user!.id, ip: req.ip });
 });
 
 // ---------- items ----------
@@ -235,9 +236,12 @@ listsRouter.post("/lists/:id/items", scrapeLimiter, (req, res) => {
   if (url) void enrichItem(id);
 });
 
+const webLink = (u: string) => /^https?:\/\//i.test(u);
+
 const itemPatch = z.object({
   title: z.string().trim().min(1).max(300),
-  url: z.string().trim().url().max(2000).nullable(),
+  // Only web links: a javascript: or data: link would run on the pages family members open.
+  url: z.string().trim().url().max(2000).refine(webLink, "Only web links are supported.").nullable(),
   priceCents: z.number().int().min(0).max(1_000_000_000).nullable(),
   currency: z.string().trim().length(3).toUpperCase().nullable(),
   imageUrl: z.string().trim().max(2000).nullable(),
@@ -427,5 +431,7 @@ listsRouter.delete("/shares/:shareId", (req, res) => {
   if (!share) return void res.status(404).json({ error: "Share link not found." });
   db.prepare("UPDATE shares SET revoked_at = ? WHERE id = ?").run(Date.now(), share.id);
   publish(share.list_id, "share.revoked", { token: share.token }, "shared");
+  // People who opened the revoked link stop getting live updates right away.
+  disconnect({ shareId: share.id });
   res.json({ ok: true });
 });

@@ -17,6 +17,16 @@ fs.mkdirSync(dataDir, { recursive: true });
 const logFile = path.join(dataDir, "update.log");
 const isWin = process.platform === "win32";
 
+{
+  const [major, minor] = process.versions.node.split(".").map(Number);
+  if (major < 22 || (major === 22 && minor < 12)) {
+    console.warn(
+      `🦊 Swiftlist needs Node.js 22.12 or newer and this is ${process.version}, which no longer gets security fixes. ` +
+        "Install the current LTS from https://nodejs.org and start Swiftlist again.",
+    );
+  }
+}
+
 function log(msg) {
   const line = `[${new Date().toISOString()}] ${msg}`;
   console.log(`🦊 ${msg}`);

@@ -11,9 +11,17 @@ type Client = {
   audience: "owner" | "shared";
   name: string;
   userId: string | null;
+  /** The share link a guest came in through, so revoking it can cut them off. */
+  shareId?: string | null;
+  /** Who opened the stream, for the per-address connection cap. */
+  ip?: string;
 };
 
 const clients = new Set<Client>();
+const perIp = new Map<string, number>();
+// Live streams stay open, so cap them: one address can't hold the server's sockets hostage.
+const MAX_PER_IP = 30;
+const MAX_TOTAL = 2000;
 
 function write(res: Response, event: string, data: unknown) {
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -21,6 +29,11 @@ function write(res: Response, event: string, data: unknown) {
 
 export function subscribe(client: Client) {
   const { res } = client;
+  const ip = client.ip ?? "";
+  if (clients.size >= MAX_TOTAL || (perIp.get(ip) ?? 0) >= MAX_PER_IP) {
+    return void res.status(429).json({ error: "Too many open live connections. Close a few tabs and try again." });
+  }
+  perIp.set(ip, (perIp.get(ip) ?? 0) + 1);
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
     "Cache-Control": "no-cache, no-transform",
@@ -34,8 +47,18 @@ export function subscribe(client: Client) {
   res.on("close", () => {
     clearInterval(ping);
     clients.delete(client);
+    const left = (perIp.get(ip) ?? 1) - 1;
+    if (left > 0) perIp.set(ip, left);
+    else perIp.delete(ip);
     broadcastPresence(client.listId);
   });
+}
+
+/** Ends live streams opened through a share link (when it is revoked) or for a whole list (when it is deleted). */
+export function disconnect(match: { shareId?: string; listId?: string }) {
+  for (const c of clients) {
+    if ((match.shareId && c.shareId === match.shareId) || (match.listId && c.listId === match.listId)) c.res.end();
+  }
 }
 
 export function publish(listId: string, event: string, data: unknown, audience: "all" | "shared" = "all") {

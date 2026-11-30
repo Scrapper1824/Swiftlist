@@ -18,8 +18,8 @@ The repo is public, so no GitHub login, token or key is needed.
 
 The installer:
 
-1. Installs git, build tools (for the SQLite driver) and **Node.js 22** from Ubuntu
-   (or from NodeSource on older Ubuntus that only have Node 18).
+1. Installs git, build tools (for the SQLite driver) and **Node.js 22.12 or newer** from Ubuntu
+   (or Node.js 24 LTS from NodeSource on older Ubuntus).
 2. Creates a `swiftlist` system user. Swiftlist never runs as root.
 3. Clones the `main` branch of Swiftlist into `/opt/swiftlist` over HTTPS, writes
    `/opt/swiftlist/.env`, and builds it.

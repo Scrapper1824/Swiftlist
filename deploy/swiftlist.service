@@ -43,6 +43,13 @@ RestrictRealtime=true
 RestrictNamespaces=true
 LockPersonality=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# No Linux capabilities at all (it listens on a port above 1024), and keep other processes hidden.
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectProc=invisible
+SystemCallArchitectures=native
+RemoveIPC=true
+KeyringMode=private
 
 [Install]
 WantedBy=multi-user.target

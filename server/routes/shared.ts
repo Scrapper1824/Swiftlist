@@ -62,6 +62,7 @@ sharedRouter.get("/shared/:token/events", (req, res) => {
   subscribe({
     res, listId: share.list_id, audience: isOwner ? "owner" : "shared",
     name: req.user?.displayName ?? "Guest", userId: isOwner ? null : req.user?.id ?? null,
+    shareId: share.id, ip: req.ip,
   });
 });
 
@@ -75,16 +76,19 @@ async function changeClaim(req: Request, res: Response, claim: boolean) {
 
   if (claim) {
     const { quantity } = z.object({ quantity: z.number().int().min(1).max(99).default(1) }).parse(req.body ?? {});
-    const taken = (db.prepare(
-      "SELECT COALESCE(SUM(quantity), 0) AS n FROM claims WHERE item_id = ? AND user_id != ?",
-    ).get(item.id, req.user!.id) as { n: number }).n;
-    if (taken + quantity > item.quantity) {
-      return void res.status(409).json({ error: "Someone else already got this one." });
-    }
-    db.prepare(
-      `INSERT INTO claims (item_id, user_id, quantity, created_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT(item_id, user_id) DO UPDATE SET quantity = excluded.quantity`,
-    ).run(item.id, req.user!.id, quantity, Date.now());
+    // Check and claim in one transaction so two people can't both take the last one.
+    const ok = db.transaction(() => {
+      const taken = (db.prepare(
+        "SELECT COALESCE(SUM(quantity), 0) AS n FROM claims WHERE item_id = ? AND user_id != ?",
+      ).get(item.id, req.user!.id) as { n: number }).n;
+      if (taken + quantity > item.quantity) return false;
+      db.prepare(
+        `INSERT INTO claims (item_id, user_id, quantity, created_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(item_id, user_id) DO UPDATE SET quantity = excluded.quantity`,
+      ).run(item.id, req.user!.id, quantity, Date.now());
+      return true;
+    }).immediate();
+    if (!ok) return void res.status(409).json({ error: "Someone else already got this one." });
   } else {
     db.prepare("DELETE FROM claims WHERE item_id = ? AND user_id = ?").run(item.id, req.user!.id);
   }

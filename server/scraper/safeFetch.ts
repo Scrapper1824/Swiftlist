@@ -5,32 +5,71 @@ import net from "node:net";
 import zlib from "node:zlib";
 import type { LookupFunction } from "node:net";
 
-/** True for loopback, private, link-local, CGNAT, multicast and other non-public ranges. */
+/** True for loopback, private, link-local, CGNAT, multicast, documentation and other non-public IPv4 ranges. */
+function isPrivateIPv4(ip: string): boolean {
+  const [a, b, c] = ip.split(".").map(Number);
+  return (
+    a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+    (a === 192 && b === 88 && c === 99) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113)
+  );
+}
+
+/** Expands any valid IPv6 text (including "::" and a dotted IPv4 tail) into its eight 16-bit groups. */
+function ipv6Groups(ip: string): number[] {
+  let s = ip.toLowerCase().replace(/%.*$/, "");
+  const dotted = s.match(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (dotted) {
+    const [p0, p1, p2, p3] = dotted.slice(1).map(Number);
+    s = s.slice(0, -dotted[0].length) + `${((p0 << 8) | p1).toString(16)}:${((p2 << 8) | p3).toString(16)}`;
+  }
+  const [head, tail] = s.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail ? tail.split(":") : [];
+  const groups = s.includes("::") ? [...h, ...Array(8 - h.length - t.length).fill("0"), ...t] : h;
+  return groups.map((g) => parseInt(g, 16));
+}
+
+const v4From = (hi: number, lo: number) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+
+/**
+ * True for any address Swiftlist must never connect to: loopback, private, link-local,
+ * multicast and other non-public ranges, including IPv4 addresses hidden inside IPv6 ones
+ * (::ffff:127.0.0.1, which URLs spell [::ffff:7f00:1], NAT64, 6to4 and Teredo).
+ * Only global unicast IPv6 (2000::/3) counts as public. Anything unparseable is refused.
+ */
 export function isPrivateAddress(ip: string): boolean {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split(".").map(Number);
-    return (
-      a === 0 || a === 10 || a === 127 || a >= 224 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 192 && b === 0) ||
-      (a === 198 && (b === 18 || b === 19))
-    );
+  const bare = ip.replace(/^\[|\]$/g, "");
+  if (net.isIPv4(bare)) return isPrivateIPv4(bare);
+  if (!net.isIPv6(bare)) return true;
+  const g = ipv6Groups(bare);
+  if (g.length !== 8 || g.some((n) => !Number.isInteger(n) || n < 0 || n > 0xffff)) return true;
+  const zeros = (from: number, to: number) => g.slice(from, to).every((n) => n === 0);
+  // ::, ::1, IPv4-compatible ::a.b.c.d and IPv4-mapped ::ffff:a.b.c.d
+  if (zeros(0, 5) && (g[5] === 0 || g[5] === 0xffff)) {
+    if (g[5] === 0 && g[6] === 0) return true;
+    return isPrivateIPv4(v4From(g[6], g[7]));
   }
-  if (net.isIPv6(ip)) {
-    const v = ip.toLowerCase();
-    if (v === "::" || v === "::1") return true;
-    const mapped = v.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPrivateAddress(mapped[1]);
-    return /^(fc|fd|fe8|fe9|fea|feb|ff)/.test(v);
-  }
-  return true;
+  // IPv4-translated ::ffff:0:a.b.c.d
+  if (zeros(0, 4) && g[4] === 0xffff && g[5] === 0) return isPrivateIPv4(v4From(g[6], g[7]));
+  // NAT64 64:ff9b::a.b.c.d (and the local-use 64:ff9b:1::/48)
+  if (g[0] === 0x64 && g[1] === 0xff9b) return g[2] !== 0 || !zeros(2, 6) || isPrivateIPv4(v4From(g[6], g[7]));
+  // 6to4 2002:aabb:ccdd::/48 carries an IPv4 address
+  if (g[0] === 0x2002) return isPrivateIPv4(v4From(g[1], g[2]));
+  // Teredo and documentation ranges
+  if (g[0] === 0x2001 && (g[1] === 0 || g[1] === 0xdb8)) return true;
+  return (g[0] & 0xe000) !== 0x2000;
 }
 
 /** DNS lookup that refuses to connect to private addresses (checked at connect time, so no rebinding gap). */
-const guardedLookup: LookupFunction = (hostname, options, callback) => {
+export const guardedLookup: LookupFunction = (hostname, options, callback) => {
   dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
     if (err) return callback(err, "", 4);
     const list = addresses as dns.LookupAddress[];
