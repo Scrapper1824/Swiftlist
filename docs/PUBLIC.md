@@ -57,17 +57,17 @@ connections.
 
 ### Daily price check
 
-Swiftlist reads each item's price (and its regular price, when it's on sale) again about once a day,
-so lists stay current. It does not count toward anyone's link checks. Every 10 minutes it takes the
-25 items checked longest ago, one store at a time with a 4 second pause between them. That covers about
-3,600 items a day; with more, each item is simply checked a little less often. Prices an owner typed in
-by hand are left alone until they press **Refetch details**.
+Swiftlist reads every item's price (and its regular price, when it's on sale) again each time the
+server starts, and after that whenever a price is a day old, so lists stay current. It does not count
+toward anyone's link checks. It reads one store at a time with a 4 second pause between them (about
+900 items an hour), checking every 10 minutes for prices that are due. Prices an owner typed in by
+hand are left alone until they press **Refetch details**.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `SWIFTLIST_DAILY_PRICE_CHECK` | on | `off` turns the daily check off |
-| `PRICE_CHECK_EVERY_MINUTES` | `10` | How often a round runs |
-| `PRICE_CHECK_BATCH` | `25` | Items per round |
+| `SWIFTLIST_DAILY_PRICE_CHECK` | on | `off` turns the price check off (also at start) |
+| `PRICE_CHECK_EVERY_MINUTES` | `10` | How often it looks for prices that are due |
+| `PRICE_CHECK_BATCH` | `25` | Items read per batch |
 | `PRICE_CHECK_GAP_SECONDS` | `4` | Pause between items |
 
 ## 4. The link reader can't be turned against you

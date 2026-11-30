@@ -186,47 +186,76 @@ export async function checkPrice(itemId: string): Promise<boolean> {
 }
 
 const DAY = 24 * 3600_000;
+/** Every price read before this moment is read again: the server's start, so each start refreshes all prices. */
+let refreshBefore = Date.now();
 
 /**
- * One round of the daily price check: the items whose price is oldest (and at least a day old),
- * a small batch at a time with a pause between stores, so a busy server never floods shops.
+ * One round of the price check: items whose price was last read before the server started, or over a
+ * day ago, oldest first, a small batch at a time with a pause between stores so shops are never flooded.
  */
-export async function checkDuePrices({ batch = config.priceCheck.perRound, gapMs = config.priceCheck.gapMs } = {}) {
+export async function checkDuePrices({
+  batch = config.priceCheck.perRound, gapMs = config.priceCheck.gapMs, now = Date.now(),
+} = {}) {
+  const cutoff = Math.max(now - DAY, refreshBefore);
   const due = db.prepare(
     `SELECT id FROM items
      WHERE url IS NOT NULL AND url != '' AND fetch_status = 'ok'
-       AND (price_checked_at IS NULL OR price_checked_at <= ?)
+       AND (price_checked_at IS NULL OR price_checked_at < ?)
      ORDER BY price_checked_at IS NOT NULL, price_checked_at ASC
      LIMIT ?`,
-  ).all(Date.now() - DAY, batch) as { id: string }[];
+  ).all(cutoff, batch) as { id: string }[];
   let changed = 0;
   for (const [n, { id }] of due.entries()) {
     if (n > 0 && gapMs) await new Promise((r) => setTimeout(r, gapMs));
     if (await checkPrice(id)) changed++;
   }
-  if (due.length) console.log(`[swiftlist] daily price check: ${due.length} item(s) checked, ${changed} changed`);
   return { checked: due.length, changed };
+}
+
+/** Works through everything that is due, batch after batch, one store at a time. */
+export async function checkAllDuePrices(opts: Parameters<typeof checkDuePrices>[0] = {}) {
+  const gapMs = opts.gapMs ?? config.priceCheck.gapMs;
+  let checked = 0;
+  let changed = 0;
+  for (;;) {
+    const r = await checkDuePrices(opts);
+    checked += r.checked;
+    changed += r.changed;
+    if (r.checked < (opts.batch ?? config.priceCheck.perRound)) break;
+    if (gapMs) await new Promise((r) => setTimeout(r, gapMs));
+  }
+  if (checked) console.log(`[swiftlist] price check: ${checked} item(s) checked, ${changed} changed`);
+  return { checked, changed };
 }
 
 let priceTimer: NodeJS.Timeout | null = null;
 let priceRunning = false;
-/** Starts the daily price check: a round every few minutes works through whatever is due. */
+/**
+ * Starts the price check. Right after the server starts, every item's price is read again;
+ * after that, a round every few minutes picks up whatever hasn't been read for a day.
+ */
 export function startDailyPriceCheck() {
   if (!config.priceCheck.enabled || priceTimer) return;
+  refreshBefore = Date.now();
   const round = async () => {
     if (priceRunning) return;
     priceRunning = true;
     try {
-      await checkDuePrices();
+      await checkAllDuePrices();
     } catch (e) {
-      console.warn("[swiftlist] daily price check:", e);
+      console.warn("[swiftlist] price check:", e);
     } finally {
       priceRunning = false;
     }
   };
   priceTimer = setInterval(round, config.priceCheck.everyMs);
   priceTimer.unref();
-  setTimeout(round, 60_000).unref();
+  setTimeout(round, 30_000).unref();
+}
+
+/** For tests: pretend the server started at `at`. */
+export function setRefreshBefore(at: number) {
+  refreshBefore = at;
 }
 
 /** Gives items that failed to load another go, a few seconds apart, e.g. after an update fixed the store. */

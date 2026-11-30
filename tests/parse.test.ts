@@ -140,6 +140,50 @@ describe("original (regular) price of sale items", () => {
     expect(p).toMatchObject({ priceCents: 24800, listPriceCents: 39999, currency: "USD" });
   });
 
+  it("ignores other products' crossed-out prices on an Amazon page", () => {
+    const p = parseProduct(page("", `
+      <span id="productTitle">Popspresso 58.35mm Espresso Tamper</span>
+      <div id="corePriceDisplay_desktop_feature_div">
+        <span class="a-price priceToPay"><span class="a-offscreen">$29.99</span></span>
+      </div>
+      <div id="sims-consolidated"><div class="a-section">
+        Compare with similar items
+        <span class="a-price a-text-price" data-a-strike="true"><span class="a-offscreen">$325.00</span></span>
+      </div></div>
+      <div id="listPrice">$325.00</div>`), "https://www.amazon.com/dp/B0TAMPER");
+    expect(p).toMatchObject({ priceCents: 2999, listPriceCents: null });
+  });
+
+  it("ignores an unlabelled or hidden crossed-out price in Amazon's price box", () => {
+    const unlabelled = parseProduct(page("", `
+      <div id="corePriceDisplay_desktop_feature_div">
+        <span class="a-price priceToPay"><span class="a-offscreen">$29.99</span></span>
+        <div><span class="a-price a-text-price" data-a-strike="true"><span class="a-offscreen">$39.99</span></span></div>
+      </div>`), "https://www.amazon.com/dp/B0X");
+    expect(unlabelled.listPriceCents).toBeNull();
+    const hidden = parseProduct(page("", `
+      <div id="corePriceDisplay_desktop_feature_div">
+        <span class="a-price priceToPay"><span class="a-offscreen">$29.99</span></span>
+        <span class="basisPrice aok-hidden">List Price: <span class="a-price a-text-price" data-a-strike="true"><span class="a-offscreen">$39.99</span></span></span>
+      </div>`), "https://www.amazon.com/dp/B0X");
+    expect(hidden.listPriceCents).toBeNull();
+  });
+
+  it("reads Amazon's Typical price", () => {
+    const p = parseProduct(page("", `
+      <div id="corePriceDisplay_desktop_feature_div">
+        <span class="a-price priceToPay"><span class="a-offscreen">$29.99</span></span>
+        <div class="a-section"><span class="a-size-small">Typical price: </span><span class="a-price a-text-price" data-a-strike="true"><span class="a-offscreen">$39.99</span></span></div>
+      </div>`), "https://www.amazon.com/dp/B0X");
+    expect(p.listPriceCents).toBe(3999);
+  });
+
+  it("shows big discounts too, when the store really marks them", () => {
+    const p = parseProduct(page(`
+      <meta property="product:price:amount" content="29.99"><meta property="product:original_price:amount" content="325">`), "https://shop.example.com/p");
+    expect(p.listPriceCents).toBe(32500);
+  });
+
   it("drops a regular price that isn't above the price", () => {
     const p = parseProduct(page(`
       <meta property="product:price:amount" content="40"><meta property="product:original_price:amount" content="40">`), "https://shop.example.com/p");

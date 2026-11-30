@@ -117,7 +117,7 @@ server.on("listening", () => {
   console.log(`🦊 Swiftlist is running on ${config.publicUrl} (${where})`);
   // Items that couldn't be read before (often fixed by an update) get one more try after each start.
   setTimeout(() => void retryFailedItems().catch((e) => console.warn("[swiftlist] retry failed items:", e)), 20_000).unref();
-  // Prices (and sale prices) are read again about once a day, so lists stay current.
+  // Every price (and sale price) is read again now, then again whenever it is a day old.
   startDailyPriceCheck();
 });
 server.on("error", (err: NodeJS.ErrnoException) => {
