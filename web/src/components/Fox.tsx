@@ -14,14 +14,14 @@ const EARS = [
 ];
 const EYES = [
   {
-    shape: "M17.2 29.4 Q19.2 24.6 23.6 25.1 Q27.6 25.8 27.5 29.8 Q26.6 33.6 22.4 33.6 Q18.4 33.3 17.2 29.4 Z",
-    lid: "M15.4 27.4 L17.2 28.9 Q19.2 24.4 23.6 24.8 Q26.6 25.2 27.6 27.6",
-    cx: 22.4,
+    shape: "M17 29.4 Q20.5 25.6 25 26.4 Q27.6 27.2 27.4 29.8 Q26 32.6 22.2 32.6 Q18.6 32.2 17 29.4 Z",
+    lid: "M16.6 29.2 Q20.5 25.2 25 26 Q27.4 26.6 27.8 28.6",
+    cx: 22.6,
   },
   {
-    shape: "M46.8 29.4 Q44.8 24.6 40.4 25.1 Q36.4 25.8 36.5 29.8 Q37.4 33.6 41.6 33.6 Q45.6 33.3 46.8 29.4 Z",
-    lid: "M48.6 27.4 L46.8 28.9 Q44.8 24.4 40.4 24.8 Q37.4 25.2 36.4 27.6",
-    cx: 41.6,
+    shape: "M47 29.4 Q43.5 25.6 39 26.4 Q36.4 27.2 36.6 29.8 Q38 32.6 41.8 32.6 Q45.4 32.2 47 29.4 Z",
+    lid: "M47.4 29.2 Q43.5 25.2 39 26 Q36.6 26.6 36.2 28.6",
+    cx: 41.4,
   },
 ];
 
@@ -65,19 +65,18 @@ export function Fox({ size = 40, perk = false, className = "" }: { size?: number
       <path d={HEAD} fill={fill} />
       {/* Cream cheek fluff and muzzle (fixed colour so it never turns dark in dark mode) */}
       <path d={CHEEKS} fill={CREAM} stroke={CREAM} strokeWidth="1" strokeLinejoin="round" />
-      {/* Eyes: amber irises with a shine; they blink every few seconds */}
+      {/* Eyes: relaxed almond shape, amber irises; they blink every few seconds */}
       <motion.g animate={{ scaleY: [1, 1, 0.1, 1] }} transition={{ duration: 4, times: [0, 0.92, 0.96, 1], repeat: Infinity }}
         style={{ originY: "29.5px" }}>
         {EYES.map((e, i) => (
           <g key={i}>
             <path d={e.shape} fill="#fff" />
             <g clipPath={`url(#eye${i}-${id})`}>
-              <circle cx={e.cx} cy="29.6" r="3.6" fill={`url(#iris-${id})`} />
-              <ellipse cx={e.cx} cy="29.7" rx="1.3" ry="2.2" fill={INK} />
-              <circle cx={e.cx + 1.2} cy="28.2" r="1.15" fill="#fff" />
-              <circle cx={e.cx - 1.1} cy="31.4" r=".55" fill="#fff" />
+              <circle cx={e.cx} cy="29.5" r="3.3" fill={`url(#iris-${id})`} />
+              <ellipse cx={e.cx} cy="29.6" rx="1.2" ry="2.1" fill={INK} />
+              <circle cx={e.cx + 1.1} cy="28.3" r=".95" fill="#fff" />
             </g>
-            <path d={e.lid} fill="none" stroke={INK} strokeWidth="1.4" strokeLinecap="round" />
+            <path d={e.lid} fill="none" stroke={INK} strokeWidth="1.5" strokeLinecap="round" />
           </g>
         ))}
       </motion.g>
