@@ -27,7 +27,7 @@ describe("parseProduct", () => {
   it("reads Open Graph product tags (Shopify style)", () => {
     const p = parseProduct(fixture("shopify.html"), "https://www.allbirds.com/products/mens-tree-runners");
     expect(p).toEqual({
-      title: "Men's Tree Runners", priceCents: 9800, currency: "USD",
+      title: "Men's Tree Runners", priceCents: 9800, listPriceCents: null, currency: "USD",
       imageUrl: "https://cdn.shopify.com/s/files/tree-runner.png?v=1", storeName: "Allbirds",
     });
   });
@@ -75,5 +75,79 @@ describe("SSRF guard", () => {
 describe("normalizeUrl", () => {
   it("strips tracking parameters and hashes", () => {
     expect(normalizeUrl("https://shop.com/p?id=1&utm_source=x&fbclid=y#reviews")).toBe("https://shop.com/p?id=1");
+  });
+});
+
+describe("original (regular) price of sale items", () => {
+  const page = (head: string, body = "") => `<html><head>${head}</head><body><h1>Thing</h1>${body}</body></html>`;
+  const ld = (o: unknown) => `<script type="application/ld+json">${JSON.stringify(o)}</script>`;
+
+  it("reads a schema.org ListPrice / StrikethroughPrice", () => {
+    const p = parseProduct(page(ld({
+      "@type": "Product", name: "Bespoke AI Dishwasher",
+      offers: {
+        "@type": "Offer", price: "999.00", priceCurrency: "USD",
+        priceSpecification: [
+          { "@type": "UnitPriceSpecification", priceType: "https://schema.org/StrikethroughPrice", price: "1399.00", priceCurrency: "USD" },
+        ],
+      },
+    })), "https://www.samsung.com/us/x");
+    expect(p).toMatchObject({ priceCents: 99900, listPriceCents: 139900, currency: "USD" });
+  });
+
+  it("never takes the struck-through price as the selling price", () => {
+    const p = parseProduct(page(ld({
+      "@type": "Product", name: "Hood",
+      offers: {
+        "@type": "Offer", priceCurrency: "USD",
+        priceSpecification: [
+          { "@type": "UnitPriceSpecification", priceType: "ListPrice", price: 1299 },
+          { "@type": "UnitPriceSpecification", price: 899 },
+        ],
+      },
+    })), "https://shop.example.com/p");
+    expect(p).toMatchObject({ priceCents: 89900, listPriceCents: 129900 });
+  });
+
+  it("reads product:sale_price next to product:price", () => {
+    const p = parseProduct(page(`
+      <meta property="product:price:amount" content="129.99"><meta property="product:price:currency" content="USD">
+      <meta property="product:sale_price:amount" content="99.99">`), "https://shop.example.com/p");
+    expect(p).toMatchObject({ priceCents: 9999, listPriceCents: 12999 });
+  });
+
+  it("reads product:original_price", () => {
+    const p = parseProduct(page(`
+      <meta property="product:price:amount" content="40"><meta property="product:original_price:amount" content="55">`), "https://shop.example.com/p");
+    expect(p).toMatchObject({ priceCents: 4000, listPriceCents: 5500 });
+  });
+
+  it("reads a Shopify theme's crossed-out regular price", () => {
+    const p = parseProduct(page(`<meta property="og:price:amount" content="30.00">`, `
+      <div class="price price--on-sale"><div class="price__sale">
+        <span class="visually-hidden">Regular price</span><s class="price-item price-item--regular">$45.00</s>
+        <span class="price-item price-item--sale">$30.00</span></div></div>`), "https://shop.example.com/products/x");
+    expect(p).toMatchObject({ priceCents: 3000, listPriceCents: 4500 });
+  });
+
+  it("reads Amazon's List Price next to a deal", () => {
+    const p = parseProduct(page("", `
+      <span id="productTitle">Headphones</span>
+      <div id="corePriceDisplay_desktop_feature_div">
+        <span class="a-price priceToPay"><span class="a-offscreen">$248.00</span></span>
+        <span class="basisPrice">List Price: <span class="a-price a-text-price" data-a-strike="true"><span class="a-offscreen">$399.99</span></span></span>
+      </div>`), "https://www.amazon.com/dp/B0X");
+    expect(p).toMatchObject({ priceCents: 24800, listPriceCents: 39999, currency: "USD" });
+  });
+
+  it("drops a regular price that isn't above the price", () => {
+    const p = parseProduct(page(`
+      <meta property="product:price:amount" content="40"><meta property="product:original_price:amount" content="40">`), "https://shop.example.com/p");
+    expect(p.listPriceCents).toBeNull();
+  });
+
+  it("has no regular price when the item isn't on sale", () => {
+    expect(parseProduct(fixture("jsonld-graph.html"), "https://www.lego.com/en-us/product/x").listPriceCents).toBeNull();
+    expect(parseProduct(fixture("amazon.html"), "https://www.amazon.com/dp/B0BDHWDR12").listPriceCents).toBeNull();
   });
 });

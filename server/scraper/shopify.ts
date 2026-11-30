@@ -1,4 +1,4 @@
-import type { ProductMeta } from "./parse.js";
+import { onlyIfHigher, type ProductMeta } from "./parse.js";
 
 /**
  * Shopify powers a huge share of online stores, and every one of them serves a product's
@@ -31,12 +31,14 @@ type ShopifyVariant = {
   title?: string;
   public_title?: string | null;
   price?: number | string;
+  compare_at_price?: number | string | null;
   available?: boolean;
   featured_image?: ShopifyImage;
 };
 type ShopifyProduct = {
   title?: string;
   price?: number | string;
+  compare_at_price?: number | string | null;
   featured_image?: ShopifyImage;
   images?: ShopifyImage[];
   variants?: ShopifyVariant[];
@@ -66,9 +68,15 @@ export function parseShopifyProduct(json: unknown, variantId: string | null): Pa
     p.variants[0];
   const chosen = Boolean(variantId && variant && String(variant.id) === variantId);
   const variantName = variant?.public_title ?? (variant?.title !== "Default Title" ? variant?.title : null);
+  const priceCents = toCents(variant?.price) ?? toCents(p.price);
+  // compare_at_price is the store's own "was" price, shown struck through on sale items.
+  const listPriceCents = onlyIfHigher(
+    variant ? toCents(variant.compare_at_price) : toCents(p.compare_at_price), priceCents,
+  );
   return {
     title: chosen && variantName ? `${p.title} - ${variantName}` : p.title,
-    priceCents: toCents(variant?.price) ?? toCents(p.price),
+    priceCents,
+    listPriceCents,
     imageUrl: (chosen ? imgSrc(variant?.featured_image) : null) ?? imgSrc(p.featured_image) ?? imgSrc(p.images?.[0]),
   };
 }

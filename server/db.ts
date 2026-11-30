@@ -100,6 +100,15 @@ const migrations: string[] = [
     value TEXT NOT NULL
   );
   `,
+  // v4: the store's regular ("was") price for sale items, which prices the owner typed in by hand
+  // (the daily price check leaves those alone), and when the price was last checked.
+  `
+  ALTER TABLE items ADD COLUMN list_price_cents INTEGER;
+  ALTER TABLE items ADD COLUMN price_manual INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE items ADD COLUMN list_price_manual INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE items ADD COLUMN price_checked_at INTEGER;
+  CREATE INDEX items_price_check ON items(price_checked_at) WHERE url IS NOT NULL;
+  `,
 ];
 
 export const userCount = () => (db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n;
@@ -132,6 +141,7 @@ export type List = {
 };
 export type Item = {
   id: string; list_id: string; url: string | null; title: string; price_cents: number | null;
+  list_price_cents: number | null; price_manual: number; list_price_manual: number; price_checked_at: number | null;
   currency: string | null; image_url: string | null; store_name: string | null; note: string;
   priority: number; quantity: number; position: number; fetch_status: "pending" | "ok" | "failed";
   created_at: number; updated_at: number;

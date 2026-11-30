@@ -42,6 +42,7 @@ describe("parseShopifyProduct", () => {
     expect(parseShopifyProduct(productJson, "43085101236278")).toEqual({
       title: "Gaggia Classic Pro E24 Espresso Machine - Classic Blue / Olive Wood",
       priceCents: 59900,
+      listPriceCents: null,
       imageUrl: "https://cdn.shopify.com/s/files/1/0078/9502/3675/files/GACLASSICEVOPROBLUOW-Blue-Olive-Double-EVO_1153.png?v=1727449886",
     });
   });
@@ -49,8 +50,21 @@ describe("parseShopifyProduct", () => {
     expect(parseShopifyProduct(productJson, null)).toEqual({
       title: "Gaggia Classic Pro E24 Espresso Machine",
       priceCents: 49900,
+      listPriceCents: null,
       imageUrl: "https://cdn.shopify.com/s/files/1/0078/9502/3675/files/GACLASSICPRO_1656.png?v=1764083881",
     });
+  });
+  it("reads compare_at_price as the regular price of a sale", () => {
+    const sale = { title: "Mug", variants: [{ id: 7, title: "Default Title", price: 89900, compare_at_price: 129900, available: true }] };
+    expect(parseShopifyProduct(sale, null)).toMatchObject({ priceCents: 89900, listPriceCents: 129900 });
+    const json = { title: "Mug", variants: [{ id: 7, title: "Default Title", price: "899.00", compare_at_price: "1299.00" }] };
+    expect(parseShopifyProduct(json, null)?.listPriceCents).toBe(129900);
+  });
+  it("ignores a compare_at_price that isn't above the price", () => {
+    const p = { title: "Mug", variants: [{ id: 7, title: "Default Title", price: 1500, compare_at_price: 1500 }] };
+    expect(parseShopifyProduct(p, null)?.listPriceCents).toBeNull();
+    const q = { title: "Mug", variants: [{ id: 7, title: "Default Title", price: 1500, compare_at_price: null }] };
+    expect(parseShopifyProduct(q, null)?.listPriceCents).toBeNull();
   });
   it("reads .json style string prices", () => {
     const p = parseShopifyProduct({ title: "Mug", variants: [{ id: 1, title: "Default Title", price: "12.50" }] }, null);

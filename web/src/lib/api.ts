@@ -25,7 +25,13 @@ export type Item = {
   id: string; listId: string; url: string | null; title: string; priceCents: number | null; currency: string | null;
   imageUrl: string | null; storeName: string | null; note: string; priority: number; quantity: number;
   position: number; fetchStatus: "pending" | "ok" | "failed"; createdAt: number; updatedAt: number;
+  /** Shown struck through next to the price: the store's regular price on a sale, or the price when added. */
   originalPriceCents: number | null;
+  /** True when originalPriceCents is the store's regular price (a sale), not an older price. */
+  onSale: boolean;
+  /** The regular price as stored, for the editor. */
+  listPriceCents: number | null;
+  priceCheckedAt: number | null;
 };
 export type Share = { id: string; role: "viewer" | "claimer"; token: string; url: string; createdAt: number };
 export type Claim = { userId: string; name: string; quantity: number };

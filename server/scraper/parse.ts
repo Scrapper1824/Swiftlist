@@ -3,6 +3,8 @@ import * as cheerio from "cheerio";
 export type ProductMeta = {
   title: string | null;
   priceCents: number | null;
+  /** The regular price when the store shows the item on sale (struck through). Always above priceCents. */
+  listPriceCents: number | null;
   currency: string | null;
   imageUrl: string | null;
   storeName: string | null;
@@ -73,23 +75,39 @@ function imageFrom(v: unknown): string | null {
   return null;
 }
 
-function offerPrice(offers: unknown): { cents: number | null; currency: string | null } {
+const LIST_PRICE_TYPES = /(ListPrice|StrikethroughPrice|MSRP|RegularPrice|SRP)$/i;
+
+/** schema.org lets a sale show its regular price as a priceSpecification with priceType ListPrice. */
+function listPriceFrom(o: Json): number | null {
+  for (const spec of asArray(o.priceSpecification as Json | Json[])) {
+    if (!spec || typeof spec !== "object") continue;
+    if (LIST_PRICE_TYPES.test(String(spec.priceType ?? ""))) {
+      const cents = parsePrice(spec.price);
+      if (cents) return cents;
+    }
+  }
+  return null;
+}
+
+function offerPrice(offers: unknown): { cents: number | null; listCents: number | null; currency: string | null } {
   for (const offer of asArray(offers as Json | Json[])) {
     if (!offer || typeof offer !== "object") continue;
     const o = offer as Json;
-    const spec = asArray(o.priceSpecification as Json | Json[])[0];
+    // The selling price, never the struck-through one, even when a store lists that first.
+    const spec = asArray(o.priceSpecification as Json | Json[])
+      .find((x) => x && typeof x === "object" && !LIST_PRICE_TYPES.test(String(x.priceType ?? "")));
     const raw = o.price ?? o.lowPrice ?? spec?.price;
     const cents = parsePrice(raw);
     if (cents != null) {
       const cur = (o.priceCurrency ?? spec?.priceCurrency) as string | undefined;
-      return { cents, currency: cur ? String(cur).toUpperCase() : null };
+      return { cents, listCents: listPriceFrom(o), currency: cur ? String(cur).toUpperCase() : null };
     }
     if (o.offers) {
       const nested = offerPrice(o.offers);
       if (nested.cents != null) return nested;
     }
   }
-  return { cents: null, currency: null };
+  return { cents: null, listCents: null, currency: null };
 }
 
 function fromJsonLd($: cheerio.CheerioAPI): Partial<ProductMeta> {
@@ -105,15 +123,16 @@ function fromJsonLd($: cheerio.CheerioAPI): Partial<ProductMeta> {
     for (const p of findProducts(data)) {
       result.title ??= typeof p.name === "string" ? p.name : undefined;
       result.imageUrl ??= imageFrom(p.image) ?? undefined;
-      let { cents, currency } = offerPrice(p.offers);
+      let { cents, listCents, currency } = offerPrice(p.offers);
       if (cents == null && p.hasVariant) {
         for (const v of asArray(p.hasVariant as Json[])) {
-          ({ cents, currency } = offerPrice(v.offers));
+          ({ cents, listCents, currency } = offerPrice(v.offers));
           if (cents != null) break;
         }
       }
       if (cents != null && result.priceCents == null) {
         result.priceCents = cents;
+        result.listPriceCents = listCents;
         result.currency = currency;
       }
       const brand = p.brand as Json | string | undefined;
@@ -141,14 +160,22 @@ function meta($: cheerio.CheerioAPI, ...names: string[]): string | null {
 function fromAdapters($: cheerio.CheerioAPI, host: string): Partial<ProductMeta> {
   if (/(^|\.)amazon\./.test(host)) {
     const priceText =
-      $("#corePrice_feature_div .a-offscreen").first().text() ||
-      $("#corePriceDisplay_desktop_feature_div .a-offscreen").first().text() ||
-      $(".a-price .a-offscreen").first().text() ||
-      $("#priceblock_ourprice, #priceblock_dealprice").first().text();
+      $("#corePrice_feature_div .a-price:not(.a-text-price) .a-offscreen").first().text() ||
+      $("#corePriceDisplay_desktop_feature_div .priceToPay .a-offscreen").first().text() ||
+      $("#corePriceDisplay_desktop_feature_div .a-price:not(.a-text-price) .a-offscreen").first().text() ||
+      $(".a-price:not(.a-text-price) .a-offscreen").first().text() ||
+      $("#priceblock_dealprice, #priceblock_ourprice").first().text();
+    // "List Price" / "Typical price", which Amazon shows struck through next to a deal.
+    const listText =
+      $("#corePriceDisplay_desktop_feature_div .basisPrice .a-offscreen").first().text() ||
+      $("#corePrice_feature_div .basisPrice .a-offscreen").first().text() ||
+      $('.a-price.a-text-price[data-a-strike="true"] .a-offscreen').first().text() ||
+      $("#listPrice, #priceblock_listprice, .priceBlockStrikePriceString").first().text();
     const img = $("#landingImage").attr("data-old-hires") || $("#landingImage").attr("src") || $("#imgBlkFront").attr("src");
     return {
       title: $("#productTitle").text().trim() || null,
       priceCents: parsePrice(priceText),
+      listPriceCents: parsePrice(listText),
       currency: currencyFromText(priceText),
       imageUrl: img || null,
       storeName: "Amazon",
@@ -179,6 +206,19 @@ function absolutize(u: string | null | undefined, base: string): string | null {
 const clean = (s: string | null | undefined, max = 300) =>
   s ? s.replace(/\s+/g, " ").trim().slice(0, max) || null : null;
 
+/** A "was" price only means something when it is above what the item costs now (and not absurdly so). */
+export function onlyIfHigher(list: number | null | undefined, price: number | null | undefined): number | null {
+  if (list == null || price == null || !(list > price)) return null;
+  return list <= price * 20 ? list : null;
+}
+
+/** Shopify's stock themes mark a sale with .price--on-sale and show the regular price in a <s>. */
+function shopifyThemeListPrice($: cheerio.CheerioAPI): number | null {
+  const box = $(".price--on-sale").first();
+  if (!box.length) return null;
+  return parsePrice(box.find("s .price-item--regular, s.price-item--regular, .price__sale s").first().text());
+}
+
 /** Extracts product title, price, image and store from a page's HTML. */
 export function parseProduct(html: string, pageUrl: string): ProductMeta {
   const $ = cheerio.load(html);
@@ -190,7 +230,13 @@ export function parseProduct(html: string, pageUrl: string): ProductMeta {
   const itempropPrice = $('[itemprop="price"]').first();
   const itempropRaw = itempropPrice.attr("content") ?? itempropPrice.text();
 
-  let priceCents = adapter.priceCents ?? ld.priceCents ?? parsePrice(metaPrice) ?? parsePrice(itempropRaw) ?? null;
+  // Facebook-style catalogs put the regular price in product:price and the deal in product:sale_price.
+  const metaSale = parsePrice(meta($, "product:sale_price:amount", "og:sale_price:amount"));
+  const metaRegular = parsePrice(metaPrice);
+  const metaOnSale = metaSale != null && metaSale > 0 && metaRegular != null && metaRegular > metaSale;
+
+  let priceCents =
+    adapter.priceCents ?? ld.priceCents ?? (metaOnSale ? metaSale : metaRegular) ?? parsePrice(itempropRaw) ?? null;
   let currency =
     adapter.currency ?? ld.currency ??
     meta($, "product:price:currency", "og:price:currency", "priceCurrency") ??
@@ -198,6 +244,14 @@ export function parseProduct(html: string, pageUrl: string): ProductMeta {
     currencyFromText(metaPrice ?? itempropRaw) ?? null;
   if (priceCents === 0) priceCents = null;
   if (priceCents == null) currency = null;
+
+  const listPriceCents = onlyIfHigher(
+    adapter.listPriceCents ?? ld.listPriceCents ??
+      parsePrice(meta($, "product:original_price:amount", "og:original_price:amount", "product:regular_price:amount")) ??
+      (metaOnSale ? metaRegular : null) ??
+      shopifyThemeListPrice($),
+    priceCents,
+  );
 
   const title =
     clean(adapter.title) ?? clean(ld.title) ??
@@ -211,5 +265,5 @@ export function parseProduct(html: string, pageUrl: string): ProductMeta {
 
   const storeName = clean(adapter.storeName) ?? clean(meta($, "og:site_name", "application-name"), 60) ?? prettyHost(host);
 
-  return { title, priceCents, currency: currency ? currency.toUpperCase().slice(0, 3) : null, imageUrl, storeName };
+  return { title, priceCents, listPriceCents, currency: currency ? currency.toUpperCase().slice(0, 3) : null, imageUrl, storeName };
 }

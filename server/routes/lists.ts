@@ -7,6 +7,7 @@ import { db, type Item, type List, type Share } from "../db.js";
 import { disconnect, publish, subscribe } from "../events.js";
 import { AmazonImportError, fetchAmazonList, parseSavedAmazonList } from "../scraper/amazonList.js";
 import { cacheImage, normalizeUrl, guessTitle, saveDataImage, ScrapeError, scrapeProduct } from "../scraper/index.js";
+import { onlyIfHigher } from "../scraper/parse.js";
 
 export const listsRouter = Router();
 
@@ -16,11 +17,19 @@ export function serializeItem(i: Item) {
   const first = db.prepare(
     "SELECT price_cents FROM price_history WHERE item_id = ? ORDER BY checked_at ASC LIMIT 1",
   ).get(i.id) as { price_cents: number } | undefined;
+  // The store's own "was" price wins; otherwise a drop since the item was added still shows.
+  const listPrice = onlyIfHigher(i.list_price_cents, i.price_cents);
+  const dropped = first && i.price_cents != null && first.price_cents > i.price_cents ? first.price_cents : null;
   return {
     id: i.id, listId: i.list_id, url: i.url, title: i.title, priceCents: i.price_cents, currency: i.currency,
     imageUrl: i.image_url, storeName: i.store_name, note: i.note, priority: i.priority, quantity: i.quantity,
     position: i.position, fetchStatus: i.fetch_status, createdAt: i.created_at, updatedAt: i.updated_at,
-    originalPriceCents: first && i.price_cents != null && first.price_cents > i.price_cents ? first.price_cents : null,
+    /** What the card shows struck through: the store's regular price on a sale, or the price when added. */
+    originalPriceCents: listPrice ?? dropped,
+    onSale: listPrice != null,
+    /** The regular price as stored, for the editor. */
+    listPriceCents: i.list_price_cents,
+    priceCheckedAt: i.price_checked_at,
   };
 }
 export type ItemDTO = ReturnType<typeof serializeItem>;
@@ -81,11 +90,44 @@ async function fewAtATime<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function enrichItem(itemId: string) {
+/** Adds a price to the item's history when it differs from the last one recorded. */
+function recordPrice(itemId: string, cents: number, at: number) {
+  const last = db.prepare(
+    "SELECT price_cents FROM price_history WHERE item_id = ? ORDER BY checked_at DESC LIMIT 1",
+  ).get(itemId) as { price_cents: number } | undefined;
+  if (last?.price_cents !== cents) {
+    db.prepare("INSERT INTO price_history (item_id, price_cents, checked_at) VALUES (?, ?, ?)").run(itemId, cents, at);
+  }
+}
+
+/**
+ * Writes a freshly read price, regular ("was") price and currency, leaving alone any the owner typed in by hand.
+ * When the store shows no regular price any more, the sale is over and the old one is cleared.
+ */
+function applyPrices(itemId: string, meta: { priceCents: number | null; listPriceCents: number | null; currency: string | null }, now: number) {
+  if (meta.priceCents == null) {
+    db.prepare("UPDATE items SET price_checked_at = ? WHERE id = ?").run(now, itemId);
+    return;
+  }
+  db.prepare(
+    `UPDATE items SET
+       price_cents = CASE WHEN price_manual = 1 THEN price_cents ELSE ? END,
+       currency = CASE WHEN price_manual = 1 THEN currency ELSE COALESCE(?, currency) END,
+       list_price_cents = CASE WHEN list_price_manual = 1 THEN list_price_cents ELSE ? END,
+       price_checked_at = ?
+     WHERE id = ?`,
+  ).run(meta.priceCents, meta.currency, meta.listPriceCents, now, itemId);
+  const item = getItem(itemId);
+  if (item && !item.price_manual) recordPrice(itemId, meta.priceCents, now);
+}
+
+/** Fetches title/price/image for an item and pushes the result live. `override` also replaces hand-typed prices. */
+export async function enrichItem(itemId: string, { override = false } = {}) {
   const item = getItem(itemId);
   if (!item?.url) return;
+  if (override) db.prepare("UPDATE items SET price_manual = 0, list_price_manual = 0 WHERE id = ?").run(itemId);
   try {
-    const meta = await fewAtATime(() => scrapeProduct(item.url!));
+    const meta = await fewAtATime(() => scrapeProduct(item.url!, { fresh: override }));
     const image = meta.imageUrl ? (await cacheImage(meta.imageUrl)) ?? meta.imageUrl : null;
     const now = Date.now();
     const current = getItem(itemId);
@@ -94,30 +136,97 @@ export async function enrichItem(itemId: string) {
     db.prepare(
       `UPDATE items SET
          title = CASE WHEN title IN ('', ?, ?) THEN ? ELSE title END,
-         price_cents = ?, currency = ?,
          image_url = COALESCE(?, image_url),
          store_name = COALESCE(store_name, ?),
          fetch_status = 'ok', updated_at = ?
        WHERE id = ?`,
     ).run(
-      hostTitle(item.url), guessTitle(item.url) ?? "", meta.title ?? hostTitle(item.url), meta.priceCents ?? current.price_cents, meta.currency ?? current.currency,
+      hostTitle(item.url), guessTitle(item.url) ?? "", meta.title ?? hostTitle(item.url),
       image, meta.storeName, now, itemId,
     );
-    if (meta.priceCents != null) {
-      db.prepare("INSERT INTO price_history (item_id, price_cents, checked_at) VALUES (?, ?, ?)").run(itemId, meta.priceCents, now);
-    }
+    applyPrices(itemId, meta, now);
   } catch (err) {
     console.warn(`[swiftlist] couldn't read ${item.url}: ${(err as Error).message}`);
     const partial = err instanceof ScrapeError ? err.partial : { title: null, storeName: null };
     db.prepare(
       `UPDATE items SET fetch_status = 'failed',
          title = CASE WHEN title = '' OR title = ? THEN ? ELSE title END,
-         store_name = COALESCE(store_name, ?), updated_at = ?
+         store_name = COALESCE(store_name, ?), price_checked_at = ?, updated_at = ?
        WHERE id = ?`,
-    ).run(hostTitle(item.url), partial.title ?? hostTitle(item.url), partial.storeName, Date.now(), itemId);
+    ).run(hostTitle(item.url), partial.title ?? hostTitle(item.url), partial.storeName, Date.now(), Date.now(), itemId);
   }
   const updated = getItem(itemId);
   if (updated) emitItem(updated, "item.updated");
+}
+
+/** Reads just the current and regular price of an item again, and pushes a change live. */
+export async function checkPrice(itemId: string): Promise<boolean> {
+  const item = getItem(itemId);
+  if (!item?.url) return false;
+  const now = Date.now();
+  try {
+    const meta = await fewAtATime(() => scrapeProduct(item.url!, { fresh: true }));
+    if (!getItem(itemId)) return false;
+    applyPrices(itemId, meta, now);
+  } catch (err) {
+    // A store that is down today is tried again tomorrow; the item keeps its last known price.
+    db.prepare("UPDATE items SET price_checked_at = ? WHERE id = ?").run(now, itemId);
+    console.warn(`[swiftlist] daily price check couldn't read ${item.url}: ${(err as Error).message}`);
+    return false;
+  }
+  const updated = getItem(itemId);
+  if (!updated) return false;
+  const changed = updated.price_cents !== item.price_cents || updated.list_price_cents !== item.list_price_cents
+    || updated.currency !== item.currency;
+  if (changed) {
+    db.prepare("UPDATE items SET updated_at = ? WHERE id = ?").run(now, itemId);
+    emitItem(getItem(itemId)!, "item.updated");
+  }
+  return changed;
+}
+
+const DAY = 24 * 3600_000;
+
+/**
+ * One round of the daily price check: the items whose price is oldest (and at least a day old),
+ * a small batch at a time with a pause between stores, so a busy server never floods shops.
+ */
+export async function checkDuePrices({ batch = config.priceCheck.perRound, gapMs = config.priceCheck.gapMs } = {}) {
+  const due = db.prepare(
+    `SELECT id FROM items
+     WHERE url IS NOT NULL AND url != '' AND fetch_status = 'ok'
+       AND (price_checked_at IS NULL OR price_checked_at <= ?)
+     ORDER BY price_checked_at IS NOT NULL, price_checked_at ASC
+     LIMIT ?`,
+  ).all(Date.now() - DAY, batch) as { id: string }[];
+  let changed = 0;
+  for (const [n, { id }] of due.entries()) {
+    if (n > 0 && gapMs) await new Promise((r) => setTimeout(r, gapMs));
+    if (await checkPrice(id)) changed++;
+  }
+  if (due.length) console.log(`[swiftlist] daily price check: ${due.length} item(s) checked, ${changed} changed`);
+  return { checked: due.length, changed };
+}
+
+let priceTimer: NodeJS.Timeout | null = null;
+let priceRunning = false;
+/** Starts the daily price check: a round every few minutes works through whatever is due. */
+export function startDailyPriceCheck() {
+  if (!config.priceCheck.enabled || priceTimer) return;
+  const round = async () => {
+    if (priceRunning) return;
+    priceRunning = true;
+    try {
+      await checkDuePrices();
+    } catch (e) {
+      console.warn("[swiftlist] daily price check:", e);
+    } finally {
+      priceRunning = false;
+    }
+  };
+  priceTimer = setInterval(round, config.priceCheck.everyMs);
+  priceTimer.unref();
+  setTimeout(round, 60_000).unref();
 }
 
 /** Gives items that failed to load another go, a few seconds apart, e.g. after an update fixed the store. */
@@ -303,6 +412,7 @@ const itemPatch = z.object({
   // Only web links: a javascript: or data: link would run on the pages family members open.
   url: z.string().trim().url().max(2000).refine(webLink, "Only web links are supported.").nullable(),
   priceCents: z.number().int().min(0).max(1_000_000_000).nullable(),
+  listPriceCents: z.number().int().min(0).max(1_000_000_000).nullable(),
   currency: z.string().trim().length(3).toUpperCase().nullable(),
   imageUrl: z.string().trim().max(2000).nullable(),
   storeName: z.string().trim().max(60).nullable(),
@@ -321,16 +431,22 @@ listsRouter.patch("/items/:itemId", (req, res) => {
   const next = {
     title: b.title ?? item.title, url: b.url === undefined ? item.url : b.url,
     price_cents: b.priceCents === undefined ? item.price_cents : b.priceCents,
+    list_price_cents: b.listPriceCents === undefined ? item.list_price_cents : b.listPriceCents || null,
     currency: b.currency === undefined ? item.currency : b.currency,
     image_url: b.imageUrl === undefined ? item.image_url : b.imageUrl,
     store_name: b.storeName === undefined ? item.store_name : b.storeName,
     note: b.note ?? item.note, priority: b.priority ?? item.priority, quantity: b.quantity ?? item.quantity,
   };
   db.prepare(
-    `UPDATE items SET title=?, url=?, price_cents=?, currency=?, image_url=?, store_name=?, note=?, priority=?, quantity=?, updated_at=?
+    `UPDATE items SET title=?, url=?, price_cents=?, list_price_cents=?, currency=?, image_url=?, store_name=?, note=?, priority=?,
+       quantity=?, price_manual=?, list_price_manual=?, updated_at=?
      WHERE id=?`,
-  ).run(next.title, next.url, next.price_cents, next.currency, next.image_url, next.store_name, next.note,
-    next.priority, next.quantity, Date.now(), item.id);
+  ).run(next.title, next.url, next.price_cents, next.list_price_cents, next.currency, next.image_url, next.store_name, next.note,
+    next.priority, next.quantity,
+    // A price the owner typed in stays put: the daily check won't replace it until they tap "Refetch details".
+    next.price_cents !== item.price_cents || item.price_manual ? 1 : 0,
+    next.list_price_cents !== item.list_price_cents || item.list_price_manual ? 1 : 0,
+    Date.now(), item.id);
   touchList(item.list_id);
   const updated = getItem(item.id)!;
   emitItem(updated, "item.updated");
@@ -344,7 +460,7 @@ listsRouter.post("/items/:itemId/refresh", scrapeLimiter, async (req, res) => {
   if (!takeDaily(req, res, "links", config.limits.linkChecksPerDay, "link checks")) return;
   db.prepare("UPDATE items SET fetch_status = 'pending' WHERE id = ?").run(item.id);
   emitItem(getItem(item.id)!, "item.updated");
-  await enrichItem(item.id);
+  await enrichItem(item.id, { override: true });
   res.json({ item: serializeItem(getItem(item.id)!) });
 });
 
