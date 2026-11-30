@@ -156,6 +156,31 @@ function meta($: cheerio.CheerioAPI, ...names: string[]): string | null {
   return null;
 }
 
+/** The main price box on an Amazon product page (desktop and phone layouts). */
+const AMAZON_PRICE_BOX = [
+  "#corePriceDisplay_desktop_feature_div", "#corePrice_feature_div", "#corePrice_desktop",
+  "#corePriceDisplay_mobile_feature_div", "#corePrice_mobile_feature_div", "#apex_desktop", "#apex_mobile",
+].join(", ");
+
+/**
+ * Amazon's "List Price" / "Typical price", struck through next to a deal. Only read from the main
+ * price box: the rest of the page is full of other products' crossed-out prices (sponsored items,
+ * "compare with similar", bundles), which once made a $29.99 tamper look like it was cut from $325.
+ */
+function amazonListPrice($: cheerio.CheerioAPI): string {
+  const hidden = ".aok-hidden, .a-hidden, [style*='display:none'], [style*='display: none']";
+  const box = $(AMAZON_PRICE_BOX).first();
+  if (!box.length) return "";
+  const struck = box
+    .find('.basisPrice .a-price[data-a-strike="true"] .a-offscreen, .a-price.a-text-price[data-a-strike="true"] .a-offscreen')
+    .filter((_, el) => $(el).closest(hidden).length === 0)
+    .first();
+  if (!struck.length) return "";
+  // A struck-through price there must be labelled as the list or typical price, or as "was".
+  const label = struck.closest(".basisPrice, .a-section, td, tr, span.a-size-small, div").first().text();
+  return /list\s*price|typical|\bwas\b|regular|precio|prix|preis|\bRRP\b|\bM\.?R\.?P/i.test(label) ? struck.text() : "";
+}
+
 /** Store-specific selectors for big retailers whose metadata is thin or script-rendered. */
 function fromAdapters($: cheerio.CheerioAPI, host: string): Partial<ProductMeta> {
   if (/(^|\.)amazon\./.test(host)) {
@@ -165,12 +190,7 @@ function fromAdapters($: cheerio.CheerioAPI, host: string): Partial<ProductMeta>
       $("#corePriceDisplay_desktop_feature_div .a-price:not(.a-text-price) .a-offscreen").first().text() ||
       $(".a-price:not(.a-text-price) .a-offscreen").first().text() ||
       $("#priceblock_dealprice, #priceblock_ourprice").first().text();
-    // "List Price" / "Typical price", which Amazon shows struck through next to a deal.
-    const listText =
-      $("#corePriceDisplay_desktop_feature_div .basisPrice .a-offscreen").first().text() ||
-      $("#corePrice_feature_div .basisPrice .a-offscreen").first().text() ||
-      $('.a-price.a-text-price[data-a-strike="true"] .a-offscreen').first().text() ||
-      $("#listPrice, #priceblock_listprice, .priceBlockStrikePriceString").first().text();
+    const listText = amazonListPrice($);
     const img = $("#landingImage").attr("data-old-hires") || $("#landingImage").attr("src") || $("#imgBlkFront").attr("src");
     return {
       title: $("#productTitle").text().trim() || null,
@@ -206,10 +226,14 @@ function absolutize(u: string | null | undefined, base: string): string | null {
 const clean = (s: string | null | undefined, max = 300) =>
   s ? s.replace(/\s+/g, " ").trim().slice(0, max) || null : null;
 
-/** A "was" price only means something when it is above what the item costs now (and not absurdly so). */
+/**
+ * A "was" price only means something when it is above what the item costs now. More than 80% off
+ * is almost always a number from somewhere else on the page, so it is not shown.
+ */
+export const MAX_DISCOUNT = 0.8;
 export function onlyIfHigher(list: number | null | undefined, price: number | null | undefined): number | null {
   if (list == null || price == null || !(list > price)) return null;
-  return list <= price * 20 ? list : null;
+  return price >= list * (1 - MAX_DISCOUNT) ? list : null;
 }
 
 /** Shopify's stock themes mark a sale with .price--on-sale and show the regular price in a <s>. */

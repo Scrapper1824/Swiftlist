@@ -19,7 +19,7 @@ vi.mock("../server/events.js", () => ({
 }));
 
 const { db, migrate } = await import("../server/db");
-const { checkDuePrices, enrichItem, serializeItem } = await import("../server/routes/lists");
+const { checkAllDuePrices, checkDuePrices, enrichItem, serializeItem, setRefreshBefore } = await import("../server/routes/lists");
 type Item = import("../server/db").Item;
 
 const DAY = 24 * 3600_000;
@@ -49,12 +49,18 @@ beforeEach(() => {
   db.exec("DELETE FROM items");
   scrape.mockReset();
   published.length = 0;
+  setRefreshBefore(0);
 });
 
 describe("original price on items", () => {
   it("shows the store's regular price as a sale", () => {
     addItem("a", { list_price_cents: 129900 });
     expect(serializeItem(item("a"))).toMatchObject({ priceCents: 89900, originalPriceCents: 129900, onSale: true });
+  });
+
+  it("hides an implausible discount of more than 80%", () => {
+    addItem("a", { price_cents: 2999, list_price_cents: 32500 });
+    expect(serializeItem(item("a"))).toMatchObject({ originalPriceCents: null, onSale: false });
   });
 
   it("hides a regular price that is no longer above the price", () => {
@@ -123,6 +129,26 @@ describe("daily price check", () => {
     addItem("nolink", { url: null });
     addItem("failed", { fetch_status: "failed" });
     expect((await checkDuePrices({ batch: 10, gapMs: 0 })).checked).toBe(0);
+  });
+
+  it("reads every price again after the server starts, even ones read an hour ago", async () => {
+    addItem("a", { price_checked_at: Date.now() - 3600_000 });
+    addItem("b", { price_checked_at: Date.now() - 7200_000 });
+    addItem("c", { price_checked_at: Date.now() - 60_000 });
+    scrape.mockResolvedValue(meta(2999, null));
+    expect((await checkAllDuePrices({ batch: 10, gapMs: 0 })).checked).toBe(0);
+    setRefreshBefore(Date.now());
+    // Works through all of them, batch after batch.
+    expect(await checkAllDuePrices({ batch: 2, gapMs: 0 })).toEqual({ checked: 3, changed: 3 });
+    expect((await checkAllDuePrices({ batch: 2, gapMs: 0 })).checked).toBe(0);
+  });
+
+  it("clears a wrong sale price when the store no longer shows one", async () => {
+    addItem("a", { price_cents: 2999, list_price_cents: 32500 });
+    setRefreshBefore(Date.now());
+    scrape.mockResolvedValue(meta(2999, null));
+    await checkAllDuePrices({ batch: 10, gapMs: 0 });
+    expect(item("a").list_price_cents).toBeNull();
   });
 
   it("only records a price in the history when it changed", async () => {
