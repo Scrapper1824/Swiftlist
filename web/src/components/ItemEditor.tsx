@@ -17,13 +17,14 @@ function toCents(v: string): number | null {
 export function ItemEditor({ item, onClose, onSaved, onDeleted }: {
   item: Item | null; onClose: () => void; onSaved: (i: Item) => void; onDeleted: (id: string) => void;
 }) {
-  const [f, setF] = useState({ title: "", url: "", price: "", currency: "USD", imageUrl: "", storeName: "", note: "", priority: 2, quantity: 1 });
+  const [f, setF] = useState({ title: "", url: "", price: "", listPrice: "", currency: "USD", imageUrl: "", storeName: "", note: "", priority: 2, quantity: 1 });
   const [busy, setBusy] = useState<"save" | "refresh" | "delete" | null>(null);
 
   useEffect(() => {
     if (!item) return;
     setF({
       title: item.title, url: item.url ?? "", price: item.priceCents != null ? (item.priceCents / 100).toFixed(2) : "",
+      listPrice: item.listPriceCents != null ? (item.listPriceCents / 100).toFixed(2) : "",
       currency: item.currency ?? "USD", imageUrl: item.imageUrl ?? "", storeName: item.storeName ?? "", note: item.note,
       priority: item.priority, quantity: item.quantity,
     });
@@ -39,6 +40,7 @@ export function ItemEditor({ item, onClose, onSaved, onDeleted }: {
         method: "PATCH",
         body: {
           title: f.title.trim() || "Untitled item", url: f.url.trim() || null, priceCents: toCents(f.price),
+          listPriceCents: toCents(f.listPrice),
           currency: f.currency || null, imageUrl: f.imageUrl.trim() || null, storeName: f.storeName.trim() || null,
           note: f.note, priority: f.priority, quantity: f.quantity,
         },
@@ -105,6 +107,9 @@ export function ItemEditor({ item, onClose, onSaved, onDeleted }: {
               </select>
             </Field>
           </div>
+          <Field label="Original price" hint="If it's on sale">
+            <Input inputMode="decimal" value={f.listPrice} onChange={set("listPrice")} placeholder="Not on sale" />
+          </Field>
           <Field label="Note" hint="Size, colour, anything that helps">
             <Textarea rows={3} maxLength={2000} value={f.note} onChange={set("note")} placeholder="Size M, the pink one please 💖" />
           </Field>

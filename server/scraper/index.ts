@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { imagesDir } from "../config.js";
-import { parseProduct, prettyHost, type ProductMeta } from "./parse.js";
+import { onlyIfHigher, parseProduct, prettyHost, type ProductMeta } from "./parse.js";
 import { browserFetch } from "./browser.js";
 import { looksLikeShopify, parseShopifyProduct, shopifyJsonUrl } from "./shopify.js";
 import { safeFetch } from "./safeFetch.js";
@@ -19,10 +19,17 @@ export function normalizeUrl(raw: string): string {
   return u.toString();
 }
 
-export async function scrapeProduct(rawUrl: string): Promise<ProductMeta & { finalUrl: string }> {
+/** A "was" price from one source, kept only when it belongs to the price we ended up with. */
+const listFor = (price: number | null, ...sources: (Partial<ProductMeta> | null | undefined)[]) => {
+  for (const src of sources) if (src && src.priceCents === price && src.listPriceCents) return onlyIfHigher(src.listPriceCents, price);
+  return null;
+};
+
+/** `fresh` skips the 24-hour cache, for the daily price check. */
+export async function scrapeProduct(rawUrl: string, opts: { fresh?: boolean } = {}): Promise<ProductMeta & { finalUrl: string }> {
   const url = normalizeUrl(rawUrl);
   const hit = cache.get(url);
-  if (hit && Date.now() - hit.at < TTL) return { ...hit.meta, finalUrl: url };
+  if (!opts.fresh && hit && Date.now() - hit.at < TTL) return { ...hit.meta, finalUrl: url };
 
   let meta: ProductMeta | null = null;
   let finalUrl = url;
@@ -49,9 +56,11 @@ export async function scrapeProduct(rawUrl: string): Promise<ProductMeta & { fin
     if (shop) {
       const host = new URL(finalUrl).hostname;
       const store = meta ? null : await shopifyStore(jsonUrl);
+      const priceCents = shop.priceCents ?? meta?.priceCents ?? null;
       meta = {
         title: shop.title ?? meta?.title ?? null,
-        priceCents: shop.priceCents ?? meta?.priceCents ?? null,
+        priceCents,
+        listPriceCents: listFor(priceCents, shop, meta),
         currency: meta?.currency ?? store?.currency ?? null,
         imageUrl: shop.imageUrl ?? meta?.imageUrl ?? null,
         storeName: meta?.storeName ?? store?.name ?? prettyHost(host),
@@ -65,9 +74,11 @@ export async function scrapeProduct(rawUrl: string): Promise<ProductMeta & { fin
     const viaBrowser = await fromBrowser(url, jsonUrl, variant);
     if (viaBrowser) {
       finalUrl = viaBrowser.finalUrl;
+      const priceCents = viaBrowser.priceCents ?? meta?.priceCents ?? null;
       meta = {
         title: viaBrowser.title ?? meta?.title ?? null,
-        priceCents: viaBrowser.priceCents ?? meta?.priceCents ?? null,
+        priceCents,
+        listPriceCents: listFor(priceCents, viaBrowser, meta),
         currency: viaBrowser.priceCents != null ? viaBrowser.currency : meta?.currency ?? null,
         imageUrl: viaBrowser.imageUrl ?? meta?.imageUrl ?? null,
         storeName: meta?.storeName ?? viaBrowser.storeName,
@@ -103,6 +114,7 @@ async function fromBrowser(url: string, jsonUrl: string | null, variant: string 
     finalUrl: page.url,
     title: shop?.title ?? parsed.title,
     priceCents: shop?.priceCents ?? parsed.priceCents,
+    listPriceCents: shop?.priceCents != null ? shop.listPriceCents ?? null : parsed.listPriceCents,
     currency: parsed.currency,
     imageUrl: shop?.imageUrl ?? parsed.imageUrl,
     storeName: parsed.storeName,

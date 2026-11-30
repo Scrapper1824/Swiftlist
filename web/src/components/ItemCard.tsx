@@ -22,6 +22,8 @@ type Props = {
 export function ItemCard({ item, isNew, onEdit, onRetry, claims, meId, canClaim, onClaim, onUnclaim }: Props) {
   const price = formatPrice(item.priceCents, item.currency);
   const was = formatPrice(item.originalPriceCents, item.currency);
+  const off = item.originalPriceCents && item.priceCents != null
+    ? Math.round((1 - item.priceCents / item.originalPriceCents) * 100) : 0;
   const pending = item.fetchStatus === "pending";
   const pr = PRIORITIES[item.priority as 1 | 2 | 3] ?? PRIORITIES[2];
   const claimed = claims?.reduce((n, c) => n + c.quantity, 0) ?? 0;
@@ -93,12 +95,14 @@ export function ItemCard({ item, isNew, onEdit, onRetry, claims, meId, canClaim,
         ) : (
           <h3 className="line-clamp-2 font-medium leading-snug" title={item.title}>{item.title || "Untitled item"}</h3>
         )}
-        <div className="flex items-baseline gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           {price && <span className="font-display text-xl font-semibold text-ink">{price}</span>}
           {was && (
             <>
-              <span className="text-sm text-muted line-through">{was}</span>
-              <Pill className="bg-fox-soft text-fox"><TrendingDown className="size-3" /> Price drop</Pill>
+              <s className="text-[15px] text-muted decoration-muted/80" aria-label={`Was ${was}`}>{was}</s>
+              <Pill className="self-center bg-fox-soft text-fox">
+                <TrendingDown className="size-3" /> {item.onSale ? (off >= 1 ? `${off}% off` : "Sale") : "Price drop"}
+              </Pill>
             </>
           )}
         </div>

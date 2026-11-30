@@ -55,6 +55,21 @@ Every account except the admin gets a fair share. Change them in `.env` (0 turns
 On top of these, every address gets at most 600 API calls a minute and 30 open live-update
 connections.
 
+### Daily price check
+
+Swiftlist reads each item's price (and its regular price, when it's on sale) again about once a day,
+so lists stay current. It does not count toward anyone's link checks. Every 10 minutes it takes the
+25 items checked longest ago, one store at a time with a 4 second pause between them. That covers about
+3,600 items a day; with more, each item is simply checked a little less often. Prices an owner typed in
+by hand are left alone until they press **Refetch details**.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `SWIFTLIST_DAILY_PRICE_CHECK` | on | `off` turns the daily check off |
+| `PRICE_CHECK_EVERY_MINUTES` | `10` | How often a round runs |
+| `PRICE_CHECK_BATCH` | `25` | Items per round |
+| `PRICE_CHECK_GAP_SECONDS` | `4` | Pause between items |
+
 ## 4. The link reader can't be turned against you
 
 When someone adds a link, the server fetches it. Swiftlist makes sure that can't be abused:

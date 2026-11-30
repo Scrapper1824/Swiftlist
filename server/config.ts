@@ -24,6 +24,14 @@ export const config = {
     signupsPerHour: num(env.LIMIT_SIGNUPS_PER_HOUR, 30),
     maxUsers: num(env.LIMIT_USERS, 0),
   },
+  // The daily price check: every few minutes, a small batch of items not checked for a day
+  // is read again, a few seconds apart. Turn it off with SWIFTLIST_DAILY_PRICE_CHECK=off.
+  priceCheck: {
+    enabled: !/^(off|0|false|no)$/i.test(env.SWIFTLIST_DAILY_PRICE_CHECK ?? ""),
+    everyMs: Math.max(1, num(env.PRICE_CHECK_EVERY_MINUTES, 10)) * 60_000,
+    perRound: Math.max(1, num(env.PRICE_CHECK_BATCH, 25)),
+    gapMs: num(env.PRICE_CHECK_GAP_SECONDS, 4) * 1000,
+  },
   smtp: env.SMTP_HOST
     ? {
         host: env.SMTP_HOST,
