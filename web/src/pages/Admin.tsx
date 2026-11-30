@@ -47,6 +47,48 @@ function UpdatingOverlay() {
   );
 }
 
+type BrowserInfo = { status: "off" | "ready" | "missing"; platform: string; appDir: string };
+
+/** Shows whether the hidden browser (for stores that block plain requests) is set up. */
+function BrowserCard() {
+  const [b, setB] = useState<BrowserInfo | null>(null);
+  useEffect(() => {
+    api<BrowserInfo>("/admin/browser").then(setB).catch(() => {});
+  }, []);
+  if (!b) return null;
+  const linuxCmd = `cd ${b.appDir} && sudo bash scripts/install-browser.sh`;
+  return (
+    <section className="rounded-3xl border border-line bg-surface p-6 shadow-card">
+      <h2 className="font-display text-lg font-semibold">Store reader</h2>
+      <p className="mt-1 text-sm text-muted">
+        Some stores turn away Swiftlist's quick check. Swiftlist then opens the link in a hidden browser to read the name, price and picture.
+      </p>
+      {b.status === "ready" ? (
+        <div className="mt-4 flex items-center gap-3 rounded-2xl bg-surface-2 p-4 text-sm">
+          <CheckCircle2 className="size-5 text-pink" /><span>The hidden browser is ready.</span>
+        </div>
+      ) : b.status === "off" ? (
+        <p className="mt-4 flex gap-2 rounded-2xl bg-surface-2 p-4 text-sm text-muted">
+          <CircleAlert className="mt-0.5 size-4 shrink-0 text-fox" />Turned off with SWIFTLIST_BROWSER in .env.
+        </p>
+      ) : (
+        <div className="mt-4 rounded-2xl bg-surface-2 p-4 text-sm">
+          <p className="flex gap-2"><CircleAlert className="mt-0.5 size-4 shrink-0 text-fox" />
+            Not set up yet, so stores that block Swiftlist only get a name from their link.</p>
+          {b.platform === "linux" ? (
+            <>
+              <p className="mt-3 text-muted">Run this once on the server, then press Try again on those items:</p>
+              <code className="mt-2 block overflow-x-auto whitespace-nowrap rounded-xl bg-surface px-3 py-2 text-xs">{linuxCmd}</code>
+            </>
+          ) : (
+            <p className="mt-3 text-muted">Install Google Chrome or Microsoft Edge on this computer and Swiftlist will use it.</p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function AdminPage() {
   const { user } = useAuth();
   const [info, setInfo] = useState<UpdateInfo | null>(null);
@@ -160,6 +202,8 @@ export function AdminPage() {
               )}
             </div>
           </section>
+
+          <BrowserCard />
 
           <section className="rounded-3xl border border-line bg-surface p-6 shadow-card">
             <h2 className="font-display text-lg font-semibold">People</h2>

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { requireAdmin } from "../auth.js";
 import { db } from "../db.js";
+import { browserStatus } from "../scraper/browser.js";
 import { checkForUpdates, UPDATE_EXIT_CODE } from "../updater.js";
 
 export const adminRouter = Router();
@@ -22,6 +23,10 @@ adminRouter.post("/admin/update", requireAdmin, async (_req, res) => {
   res.json({ ok: true, from: info.current.sha });
   // Hand over to the launcher (scripts/run.mjs), which pulls, rebuilds and restarts us.
   setTimeout(() => process.exit(UPDATE_EXIT_CODE), 300);
+});
+
+adminRouter.get("/admin/browser", requireAdmin, async (_req, res) => {
+  res.json({ status: await browserStatus(), platform: process.platform, appDir: process.cwd() });
 });
 
 adminRouter.get("/admin/users", requireAdmin, (_req, res) => {

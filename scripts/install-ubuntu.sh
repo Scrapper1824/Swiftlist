@@ -178,6 +178,16 @@ fi
 chmod 750 "$APP_DIR/data"
 
 # ---------------------------------------------------------------------------------------------
+step "Setting up the hidden browser (for stores that turn away plain requests)"
+if [ "${SKIP_BROWSER:-0}" = "1" ]; then
+  note "Skipped (SKIP_BROWSER=1). Run sudo bash scripts/install-browser.sh later to add it."
+elif APP_DIR="$APP_DIR" SVC_USER="$SVC_USER" NO_RESTART=1 bash "$APP_DIR/scripts/install-browser.sh" >/dev/null 2>&1; then
+  note "Chromium is ready."
+else
+  warn "Couldn't set up Chromium. Swiftlist works without it; run sudo bash ${APP_DIR}/scripts/install-browser.sh to try again."
+fi
+
+# ---------------------------------------------------------------------------------------------
 step "Installing the systemd service"
 sed -e "s|@USER@|${SVC_USER}|g" -e "s|@APP_DIR@|${APP_DIR}|g" -e "s|@HOME@|${SVC_HOME}|g" \
     -e "s|@NODE@|${NODE_BIN}|g" -e "s|@NODE_DIR@|$(dirname "$NODE_BIN")|g" \

@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { imagesDir } from "../config.js";
 import { parseProduct, prettyHost, type ProductMeta } from "./parse.js";
+import { browserFetch } from "./browser.js";
 import { looksLikeShopify, parseShopifyProduct, shopifyJsonUrl } from "./shopify.js";
 import { safeFetch } from "./safeFetch.js";
 
@@ -59,6 +60,23 @@ export async function scrapeProduct(rawUrl: string): Promise<ProductMeta & { fin
     }
   }
 
+  // Still blocked or thin: open the link in a hidden browser, like a person would.
+  if (!meta || meta.priceCents == null || !meta.imageUrl) {
+    const viaBrowser = await fromBrowser(url, jsonUrl, variant);
+    if (viaBrowser) {
+      finalUrl = viaBrowser.finalUrl;
+      meta = {
+        title: viaBrowser.title ?? meta?.title ?? null,
+        priceCents: viaBrowser.priceCents ?? meta?.priceCents ?? null,
+        currency: viaBrowser.priceCents != null ? viaBrowser.currency : meta?.currency ?? null,
+        imageUrl: viaBrowser.imageUrl ?? meta?.imageUrl ?? null,
+        storeName: meta?.storeName ?? viaBrowser.storeName,
+      };
+      if (meta.priceCents != null && !meta.currency && jsonUrl) meta.currency = (await shopifyStore(jsonUrl)).currency;
+      if (meta.priceCents == null) meta.currency = null;
+    }
+  }
+
   if (!meta) {
     // Blocked everywhere: still give the item a readable name and the store's real name.
     const err = new ScrapeError(pageError?.message ?? "Couldn't read that page.");
@@ -71,6 +89,24 @@ export async function scrapeProduct(rawUrl: string): Promise<ProductMeta & { fin
   cache.set(url, { at: Date.now(), meta });
   if (cache.size > 2000) cache.delete(cache.keys().next().value!);
   return { ...meta, finalUrl: normalizeUrl(finalUrl) };
+}
+
+async function fromBrowser(url: string, jsonUrl: string | null, variant: string | null) {
+  const page = await browserFetch(url, jsonUrl ? new URL(jsonUrl).pathname : null);
+  if (!page) return null;
+  const parsed = parseProduct(page.html, page.url);
+  const shop = parseShopifyProduct(page.productJson, variant);
+  // A bot-check page that never let us through has no product details, only its own <title>.
+  const real = shop || parsed.priceCents != null || parsed.imageUrl;
+  if (!real) return null;
+  return {
+    finalUrl: page.url,
+    title: shop?.title ?? parsed.title,
+    priceCents: shop?.priceCents ?? parsed.priceCents,
+    currency: parsed.currency,
+    imageUrl: shop?.imageUrl ?? parsed.imageUrl,
+    storeName: parsed.storeName,
+  };
 }
 
 /** Thrown when a link can't be read; `partial` holds whatever could still be worked out. */
