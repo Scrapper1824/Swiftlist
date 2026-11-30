@@ -5,6 +5,7 @@ import { randomToken, rateLimit, requireUser } from "../auth.js";
 import { config } from "../config.js";
 import { db, type Item, type List, type Share } from "../db.js";
 import { publish, subscribe } from "../events.js";
+import { AmazonImportError, fetchAmazonList, parseSavedAmazonList } from "../scraper/amazonList.js";
 import { cacheImage, normalizeUrl, scrapeProduct } from "../scraper/index.js";
 
 export const listsRouter = Router();
@@ -283,6 +284,97 @@ listsRouter.post("/lists/:id/reorder", (req, res) => {
   publish(list.id, "items.reordered", { ids });
   res.json({ ok: true });
 });
+
+// ---------- import ----------
+
+const importLimiter = rateLimit(8, 60_000);
+
+/** Reads a public Amazon wish list (or a saved copy of one) and returns its items for the preview. */
+listsRouter.post("/lists/:id/import/amazon/preview", importLimiter, async (req, res) => {
+  const list = ownedList(req, res);
+  if (!list) return;
+  const body = z.object({
+    url: z.string().trim().min(1).max(2000).optional(),
+    html: z.string().min(1).max(15_000_000).optional(),
+  }).refine((b) => b.url || b.html, "Paste the link to your Amazon wish list.").parse(req.body);
+  try {
+    const result = body.html ? parseSavedAmazonList(body.html) : await fetchAmazonList(body.url!);
+    const existing = new Set(
+      (db.prepare("SELECT url FROM items WHERE list_id = ? AND url IS NOT NULL").all(list.id) as { url: string }[])
+        .map((r) => normalizeUrl(r.url)),
+    );
+    res.json({
+      listName: result.listName,
+      partial: result.partial,
+      items: result.items.map((i) => ({ ...i, alreadyOnList: !!i.url && existing.has(normalizeUrl(i.url)) })),
+    });
+  } catch (err) {
+    if (err instanceof AmazonImportError) return void res.status(422).json({ error: err.message, code: err.code });
+    console.warn(`[swiftlist] amazon import failed: ${(err as Error).message}`);
+    res.status(502).json({
+      error: "The fox couldn't reach Amazon. Check your connection and try again, or upload the saved page instead.",
+      code: "blocked",
+    });
+  }
+});
+
+const importItem = z.object({
+  title: z.string().trim().min(1).max(300),
+  url: z.string().trim().url().max(2000).refine((u) => /^https?:\/\//i.test(u)).nullable(),
+  priceCents: z.number().int().min(0).max(1_000_000_000).nullable(),
+  currency: z.string().trim().length(3).toUpperCase().nullable(),
+  imageUrl: z.string().trim().url().max(2000).refine((u) => /^https?:\/\//i.test(u)).nullable(),
+  note: z.string().max(2000).default(""),
+  quantity: z.number().int().min(1).max(99).default(1),
+});
+
+/** Adds picked items as ordinary items, keeping their order, at the top of the list. */
+listsRouter.post("/lists/:id/import", (req, res) => {
+  const list = ownedList(req, res);
+  if (!list) return;
+  const { items, storeName } = z.object({
+    items: z.array(importItem).min(1, "Pick at least one item.").max(500),
+    storeName: z.string().trim().max(60).default("Amazon"),
+  }).parse(req.body);
+
+  const now = Date.now();
+  const { pos } = db.prepare("SELECT COALESCE(MIN(position), 1) - 1 AS pos FROM items WHERE list_id = ?").get(list.id) as { pos: number };
+  const insert = db.prepare(
+    `INSERT INTO items (id, list_id, url, title, price_cents, currency, image_url, store_name, note, quantity, position, fetch_status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ok', ?, ?)`,
+  );
+  const history = db.prepare("INSERT INTO price_history (item_id, price_cents, checked_at) VALUES (?, ?, ?)");
+  const ids: string[] = [];
+  db.transaction(() => {
+    items.forEach((it, i) => {
+      const id = crypto.randomUUID();
+      ids.push(id);
+      const url = it.url ? normalizeUrl(it.url) : null;
+      insert.run(id, list.id, url, it.title, it.priceCents, it.priceCents == null ? null : it.currency, it.imageUrl,
+        storeName, it.note, it.quantity, pos - items.length + 1 + i, now, now);
+      if (it.priceCents != null) history.run(id, it.priceCents, now);
+    });
+  })();
+  touchList(list.id);
+  const created = ids.map((id) => getItem(id)!);
+  created.forEach((item) => emitItem(item, "item.created"));
+  res.status(201).json({ items: created.map(serializeItem) });
+  void cacheImportedImages(ids);
+});
+
+/** Copies imported pictures into the data folder one at a time, so lists never show broken hotlinks. */
+async function cacheImportedImages(ids: string[]) {
+  for (const id of ids) {
+    const item = getItem(id);
+    if (!item?.image_url || !/^https?:/.test(item.image_url)) continue;
+    const local = await cacheImage(item.image_url);
+    if (!local) continue;
+    const current = getItem(id);
+    if (!current || current.image_url !== item.image_url) continue;
+    db.prepare("UPDATE items SET image_url = ?, updated_at = ? WHERE id = ?").run(local, Date.now(), id);
+    emitItem(getItem(id)!, "item.updated");
+  }
+}
 
 // ---------- shares ----------
 
