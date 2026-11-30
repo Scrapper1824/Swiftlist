@@ -1,5 +1,5 @@
 export class ApiError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  constructor(message: string, public status: number, public code?: string) { super(message); }
 }
 
 export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
@@ -10,7 +10,10 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError((data as { error?: string }).error ?? "Something went wrong.", res.status);
+  if (!res.ok) {
+    const d = data as { error?: string; code?: string };
+    throw new ApiError(d.error ?? "Something went wrong.", res.status, d.code);
+  }
   return data as T;
 }
 

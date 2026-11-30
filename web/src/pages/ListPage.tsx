@@ -1,11 +1,12 @@
 import { AnimatePresence, motion, Reorder } from "framer-motion";
-import { ArrowLeft, GripVertical, Link2, MoreHorizontal, Plus, Share2, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, GripVertical, Link2, MoreHorizontal, Plus, Share2, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { AppShell, PageFade } from "../components/AppShell";
 import { Fox } from "../components/Fox";
 import { ItemCard, ItemSkeletonGrid } from "../components/ItemCard";
+import { ImportSheet } from "../components/ImportSheet";
 import { ItemEditor } from "../components/ItemEditor";
 import { ShareSheet } from "../components/ShareSheet";
 import { Button, Field, Input, Sheet, Textarea } from "../components/ui";
@@ -173,6 +174,7 @@ export function ListPage() {
   const [editing, setEditing] = useState<Item | null>(null);
   const [sharing, setSharing] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [sort, setSort] = useState<SortKey>("mine");
   const [reordering, setReordering] = useState(false);
   const [presence, setPresence] = useState<Presence>({ viewers: [], guests: 0 });
@@ -246,6 +248,9 @@ export function ListPage() {
         {list.description && <p className="mt-4 max-w-2xl text-muted">{list.description}</p>}
 
         <div className="mt-8"><AddItemBar listId={list.id} onAdded={(i) => setItems((xs) => (xs?.some((x) => x.id === i.id) ? xs : [...(xs ?? []), i]))} /></div>
+        <div className="mt-2 flex justify-end">
+          <Button variant="ghost" size="sm" onClick={() => setImporting(true)}><Download className="size-4" /> Import from Amazon</Button>
+        </div>
 
         {items.length > 0 && (
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
@@ -274,6 +279,7 @@ export function ListPage() {
               <Fox size={88} />
               <h2 className="mt-4 font-display text-2xl font-semibold">Nothing here yet</h2>
               <p className="mt-2 max-w-sm text-muted">Copy a link from any store and paste it above. The fox will fetch the name, price and picture for you.</p>
+              <Button variant="secondary" className="mt-5" onClick={() => setImporting(true)}><Download className="size-4" /> Import an Amazon wish list</Button>
             </div>
           ) : reordering ? (
             <Reorder.Group axis="y" values={sorted} onReorder={(next) => setItems(next.map((x, i) => ({ ...x, position: i })))} className="mx-auto max-w-2xl space-y-2">
@@ -304,6 +310,14 @@ export function ListPage() {
       <ItemEditor item={editing} onClose={() => setEditing(null)}
         onSaved={(i) => setItems((xs) => (xs ? upsert(xs, i) : xs))}
         onDeleted={(gone) => setItems((xs) => xs?.filter((x) => x.id !== gone) ?? xs)} />
+      <ImportSheet listId={list.id} open={importing} onClose={() => setImporting(false)}
+        onImported={(added) => {
+          setSort("mine");
+          setItems((xs) => {
+            const have = new Set(xs?.map((x) => x.id));
+            return [...(xs ?? []), ...added.filter((a) => !have.has(a.id))];
+          });
+        }} />
       <ShareSheet listId={list.id} listTitle={list.title} open={sharing} onClose={() => setSharing(false)} />
       <EditListSheet list={list} open={settings} onClose={() => setSettings(false)} onSaved={setList}
         onDeleted={() => { toast("List deleted."); nav("/lists", { replace: true }); }} />

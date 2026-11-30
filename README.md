@@ -17,6 +17,7 @@ Built with **Node.js** (Express + SQLite) and a React web app. No outside servic
 ## Features
 
 - **Paste a link, get a card**: title, price, picture and store are filled in automatically.
+- **Import an Amazon wish list**: paste a public list link, pick the items you want, and they become normal Swiftlist items (one-time copy, no sync). If Amazon blocks the request, upload the saved list page instead.
 - **Notes, priority and quantity** on every item; sort, filter and drag to reorder.
 - **Share links** for family (can claim) or view only; turn them off anytime.
 - **Live updates**: new items appear on family's screens instantly, and you can see who's viewing.

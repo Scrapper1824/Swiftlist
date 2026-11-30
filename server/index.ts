@@ -30,6 +30,8 @@ app.use((_req, res, next) => {
 
 app.use("/images", express.static(imagesDir, { maxAge: "365d", immutable: true, fallthrough: false }));
 
+// Saved Amazon list pages can be a few megabytes; every other route keeps the small limit.
+app.use("/api/lists/:id/import/amazon/preview", express.json({ limit: "16mb" }));
 app.use("/api", express.json({ limit: "100kb" }), cookieParser(), loadUser, csrfGuard);
 app.get("/api/health", async (_req, res) => void res.json({ ok: true, version: (await getVersion()).sha }));
 app.use("/api", authRouter);
@@ -51,6 +53,9 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   }
   if (err && typeof err === "object" && "type" in err && (err as { type: string }).type === "entity.parse.failed") {
     return void res.status(400).json({ error: "Bad request." });
+  }
+  if (err && typeof err === "object" && "type" in err && (err as { type: string }).type === "entity.too.large") {
+    return void res.status(413).json({ error: "That's too big to upload." });
   }
   console.error(err);
   res.status(500).json({ error: "Something went wrong on our side." });
