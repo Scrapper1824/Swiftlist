@@ -1,0 +1,15 @@
+{
+  "id": 7671497457718,
+  "title": "Gaggia Classic Pro E24 Espresso Machine",
+  "handle": "gaggia-classic-e24",
+  "vendor": "Gaggia",
+  "price": 49900,
+  "featured_image": "//cdn.shopify.com/s/files/1/0078/9502/3675/files/GACLASSICPRO_1656.png?v=1764083881",
+  "images": ["//cdn.shopify.com/s/files/1/0078/9502/3675/files/GACLASSICPRO_1656.png?v=1764083881"],
+  "variants": [
+    { "id": 43085100843062, "title": "Stainless Steel / No Accents", "public_title": "Stainless Steel / No Accents", "price": 49900, "available": true,
+      "featured_image": { "src": "https://cdn.shopify.com/s/files/1/0078/9502/3675/files/GACLASSICPRO_1656.png?v=1764083881" } },
+    { "id": 43085101236278, "title": "Classic Blue / Olive Wood", "public_title": "Classic Blue / Olive Wood", "price": 59900, "available": true,
+      "featured_image": { "src": "https://cdn.shopify.com/s/files/1/0078/9502/3675/files/GACLASSICEVOPROBLUOW-Blue-Olive-Double-EVO_1153.png?v=1727449886" } }
+  ]
+}

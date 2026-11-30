@@ -161,7 +161,7 @@ function fromAdapters($: cheerio.CheerioAPI, host: string): Partial<ProductMeta>
   return {};
 }
 
-function prettyHost(host: string): string {
+export function prettyHost(host: string): string {
   const base = host.replace(/^www\.|^m\./, "").split(".").slice(-2)[0] ?? host;
   return base.charAt(0).toUpperCase() + base.slice(1);
 }

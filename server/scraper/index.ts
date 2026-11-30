@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { imagesDir } from "../config.js";
-import { parseProduct, type ProductMeta } from "./parse.js";
+import { parseProduct, prettyHost, type ProductMeta } from "./parse.js";
+import { looksLikeShopify, parseShopifyProduct, shopifyJsonUrl } from "./shopify.js";
 import { safeFetch } from "./safeFetch.js";
 
 const cache = new Map<string, { at: number; meta: ProductMeta }>();
@@ -22,13 +23,67 @@ export async function scrapeProduct(rawUrl: string): Promise<ProductMeta & { fin
   const hit = cache.get(url);
   if (hit && Date.now() - hit.at < TTL) return { ...hit.meta, finalUrl: url };
 
-  const res = await safeFetch(url);
-  if (res.status >= 400) throw new Error(`The store answered with an error (${res.status}).`);
-  if (!/html|xml/i.test(res.contentType) && res.contentType) throw new Error("That link isn't a web page.");
-  const meta = parseProduct(res.body.toString("utf8"), res.url);
+  let meta: ProductMeta | null = null;
+  let finalUrl = url;
+  let html = "";
+  let pageError: Error | null = null;
+  try {
+    const res = await safeFetch(url);
+    finalUrl = res.url;
+    if (res.status >= 400) throw new Error(`The store answered with an error (${res.status}).`);
+    if (!/html|xml/i.test(res.contentType) && res.contentType) throw new Error("That link isn't a web page.");
+    html = res.body.toString("utf8");
+    meta = parseProduct(html, res.url);
+  } catch (err) {
+    pageError = err as Error;
+  }
+
+  // Shopify stores: the product JSON endpoint works even when the page is behind a bot check,
+  // and it knows the price and picture of the exact variant in the link.
+  const variant = new URL(url).searchParams.get("variant");
+  const incomplete = !meta || meta.priceCents == null || !meta.imageUrl;
+  const jsonUrl = shopifyJsonUrl(finalUrl) ?? shopifyJsonUrl(url);
+  if (jsonUrl && (incomplete || (variant && looksLikeShopify(html)))) {
+    const shop = await fetchShopify(jsonUrl, variant);
+    if (shop) {
+      const host = new URL(finalUrl).hostname;
+      meta = {
+        title: shop.title ?? meta?.title ?? null,
+        priceCents: shop.priceCents ?? meta?.priceCents ?? null,
+        currency: meta?.currency ?? shop.currency ?? null,
+        imageUrl: shop.imageUrl ?? meta?.imageUrl ?? null,
+        storeName: meta?.storeName ?? prettyHost(host),
+      };
+      if (meta.priceCents != null && !meta.currency) meta.currency = await shopifyCurrency(jsonUrl);
+      if (meta.priceCents == null) meta.currency = null;
+    }
+  }
+
+  if (!meta) throw pageError ?? new Error("Couldn't read that page.");
   cache.set(url, { at: Date.now(), meta });
   if (cache.size > 2000) cache.delete(cache.keys().next().value!);
-  return { ...meta, finalUrl: res.url };
+  return { ...meta, finalUrl };
+}
+
+async function fetchJson(url: string): Promise<unknown> {
+  try {
+    const res = await safeFetch(url, { accept: "application/json,text/javascript,*/*;q=0.5", maxBytes: 4_000_000 });
+    if (res.status >= 400 || /html/i.test(res.contentType)) return null;
+    return JSON.parse(res.body.toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
+async function fetchShopify(jsonUrl: string, variant: string | null) {
+  const shop = parseShopifyProduct(await fetchJson(jsonUrl), variant);
+  return shop ? { ...shop, currency: null as string | null } : null;
+}
+
+/** The product JSON has no currency; the store's cart reports the one it prices in. */
+async function shopifyCurrency(jsonUrl: string): Promise<string | null> {
+  const cart = (await fetchJson(new URL("/cart.js", jsonUrl).toString())) as { currency?: unknown } | null;
+  return typeof cart?.currency === "string" && /^[A-Z]{3}$/.test(cart.currency) ? cart.currency : null;
 }
 
 const EXT: Record<string, string> = {

@@ -1,0 +1,92 @@
+import fs from "node:fs";
+import path from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { parseShopifyProduct, shopifyJsonUrl } from "../server/scraper/shopify";
+
+const fixture = (name: string) => fs.readFileSync(path.join(__dirname, "fixtures", name), "utf8");
+const productJson = JSON.parse(fixture("shopify-product.json"));
+
+vi.mock("../server/config.js", () => ({ imagesDir: "/tmp" }));
+const safeFetch = vi.fn();
+vi.mock("../server/scraper/safeFetch.js", () => ({ safeFetch: (...a: unknown[]) => safeFetch(...a) }));
+
+const reply = (status: number, contentType: string, body: string, url = "") => ({
+  url, status, contentType, body: Buffer.from(body),
+});
+
+describe("shopifyJsonUrl", () => {
+  it.each([
+    ["https://www.wholelattelove.com/products/gaggia-classic-e24?variant=1", "https://www.wholelattelove.com/products/gaggia-classic-e24.js"],
+    ["https://shop.example.com/collections/sale/products/mug/", "https://shop.example.com/products/mug.js"],
+    ["https://shop.example.com/en-ca/products/mug", "https://shop.example.com/en-ca/products/mug.js"],
+    ["https://example.com/p/mug", null],
+    ["https://example.com/products/mug/reviews", null],
+  ])("%s", (input, out) => expect(shopifyJsonUrl(input)).toBe(out));
+});
+
+describe("parseShopifyProduct", () => {
+  it("uses the variant picked in the link", () => {
+    expect(parseShopifyProduct(productJson, "43085101236278")).toEqual({
+      title: "Gaggia Classic Pro E24 Espresso Machine - Classic Blue / Olive Wood",
+      priceCents: 59900,
+      imageUrl: "https://cdn.shopify.com/s/files/1/0078/9502/3675/files/GACLASSICEVOPROBLUOW-Blue-Olive-Double-EVO_1153.png?v=1727449886",
+    });
+  });
+  it("falls back to the product without a variant", () => {
+    expect(parseShopifyProduct(productJson, null)).toEqual({
+      title: "Gaggia Classic Pro E24 Espresso Machine",
+      priceCents: 49900,
+      imageUrl: "https://cdn.shopify.com/s/files/1/0078/9502/3675/files/GACLASSICPRO_1656.png?v=1764083881",
+    });
+  });
+  it("reads .json style string prices", () => {
+    const p = parseShopifyProduct({ title: "Mug", variants: [{ id: 1, title: "Default Title", price: "12.50" }] }, null);
+    expect(p?.priceCents).toBe(1250);
+  });
+  it("ignores anything that isn't a product", () => {
+    expect(parseShopifyProduct({ error: "nope" }, null)).toBeNull();
+    expect(parseShopifyProduct(null, null)).toBeNull();
+  });
+});
+
+describe("scrapeProduct on Shopify stores", () => {
+  const link = "https://www.wholelattelove.com/products/gaggia-classic-e24?variant=43085101236278";
+  beforeEach(() => {
+    safeFetch.mockReset();
+    vi.resetModules();
+  });
+
+  it("still fills the item when the page itself is blocked", async () => {
+    safeFetch.mockImplementation(async (url: string) => {
+      if (url.endsWith(".js") && url.includes("/products/")) return reply(200, "application/javascript", JSON.stringify(productJson));
+      if (url.endsWith("/cart.js")) return reply(200, "application/json", '{"currency":"USD"}');
+      return reply(403, "text/html", "<html>Access denied</html>", url);
+    });
+    const { scrapeProduct } = await import("../server/scraper/index");
+    const p = await scrapeProduct(link);
+    expect(p).toMatchObject({
+      title: "Gaggia Classic Pro E24 Espresso Machine - Classic Blue / Olive Wood",
+      priceCents: 59900, currency: "USD", storeName: "Wholelattelove",
+    });
+    expect(p.imageUrl).toContain("Blue-Olive");
+  });
+
+  it("prefers the linked variant's price over the page's default one", async () => {
+    const page = `<html><head><meta property="og:site_name" content="Whole Latte Love">
+      <meta property="og:title" content="Gaggia Classic Pro E24 Espresso Machine">
+      <meta property="og:image" content="https://www.wholelattelove.com/cdn/shop/files/GACLASSICPRO_1656.png">
+      <meta property="og:price:amount" content="499.0"><meta property="og:price:currency" content="USD">
+      <script src="https://cdn.shopify.com/s/trekkie.js"></script></head></html>`;
+    safeFetch.mockImplementation(async (url: string) =>
+      url.endsWith(".js") ? reply(200, "application/javascript", JSON.stringify(productJson)) : reply(200, "text/html", page, url),
+    );
+    const { scrapeProduct } = await import("../server/scraper/index");
+    expect(await scrapeProduct(link)).toMatchObject({ priceCents: 59900, currency: "USD", storeName: "Whole Latte Love" });
+  });
+
+  it("reports the page error when nothing works", async () => {
+    safeFetch.mockResolvedValue(reply(403, "text/html", "denied"));
+    const { scrapeProduct } = await import("../server/scraper/index");
+    await expect(scrapeProduct("https://example.com/item/42")).rejects.toThrow("(403)");
+  });
+});
