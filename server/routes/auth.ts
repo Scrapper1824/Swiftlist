@@ -5,7 +5,8 @@ import {
   counter, createSession, destroySession, hashPassword, needsRehash, randomToken, rateLimit, requireUser, resetUrl, sha256, toPublicUser,
   verifyPassword,
 } from "../auth.js";
-import { db, userCount, type User } from "../db.js";
+import { config } from "../config.js";
+import { db, signupsOpen, userCount, type User } from "../db.js";
 import { sendPasswordReset } from "../mail.js";
 
 export const authRouter = Router();
@@ -13,6 +14,9 @@ const limiter = rateLimit(10, 60_000);
 // Per-account brake on top of the per-address one, so guessing from many addresses stays slow too.
 const loginFailures = counter(10, 15 * 60_000);
 const forgotPerEmail = counter(3, 60 * 60_000);
+// New accounts: a few per address per hour, and a ceiling for the whole site so a botnet can't flood it.
+const signupsPerIp = counter(5, 60 * 60_000);
+const signupsSiteWide = counter(Math.max(1, config.limits.signupsPerHour), 60 * 60_000);
 
 const email = z.string().trim().toLowerCase().email("Enter a valid email address.").max(200);
 const password = z.string().min(8, "Use at least 8 characters.").max(200);
@@ -24,7 +28,7 @@ authRouter.get("/me", (req, res) => {
 
 /** Tells the web app whether this is a fresh install that still needs its admin account. */
 authRouter.get("/setup", (_req, res) => {
-  res.json({ needsSetup: userCount() === 0 });
+  res.json({ needsSetup: userCount() === 0, signupsOpen: signupsOpen() });
 });
 
 async function createUser(body: { email: string; password: string; displayName: string }, isAdmin: boolean) {
@@ -50,6 +54,20 @@ authRouter.post("/setup", limiter, async (req, res) => {
 
 authRouter.post("/auth/signup", limiter, async (req, res) => {
   if (userCount() === 0) return void res.status(409).json({ error: "Finish setting up Swiftlist first.", needsSetup: true });
+  if (!signupsOpen()) {
+    return void res.status(403).json({ error: "New accounts are closed on this Swiftlist. Ask the person who runs it.", code: "signups-closed" });
+  }
+  // A hidden form field people never see. Bots that fill in every box give themselves away.
+  if (typeof req.body?.website === "string" && req.body.website.trim()) {
+    return void res.status(400).json({ error: "Check the form and try again." });
+  }
+  if (config.limits.maxUsers > 0 && userCount() >= config.limits.maxUsers) {
+    return void res.status(403).json({ error: "This Swiftlist is full right now. Ask the person who runs it.", code: "signups-closed" });
+  }
+  if (!signupsPerIp.hit(req.ip ?? "") || !signupsSiteWide.hit("all")) {
+    res.setHeader("Retry-After", "3600");
+    return void res.status(429).json({ error: "Too many new accounts right now. Try again in an hour." });
+  }
   const body = z.object({ email, password, displayName }).parse(req.body);
   const r = await createUser(body, false);
   if ("error" in r) return void res.status(409).json({ error: r.error });
@@ -67,6 +85,7 @@ authRouter.post("/auth/login", limiter, async (req, res) => {
   // Always run a hash so response time doesn't reveal whether the email exists.
   const ok = user ? await verifyPassword(body.password, user.password_hash) : (await hashPassword(body.password), false);
   if (!user || !ok) return void res.status(401).json({ error: "That email and password don't match." });
+  if (user.disabled_at) return void res.status(403).json({ error: "This account has been turned off. Ask the person who runs this Swiftlist." });
   loginFailures.clear(body.email);
   if (needsRehash(user.password_hash)) {
     db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(await hashPassword(body.password), user.id);
@@ -103,7 +122,7 @@ authRouter.post("/auth/password", requireUser, limiter, async (req, res) => {
 authRouter.post("/auth/forgot", limiter, async (req, res) => {
   const body = z.object({ email }).parse(req.body);
   const user = db.prepare("SELECT * FROM users WHERE email = ?").get(body.email) as User | undefined;
-  if (user && forgotPerEmail.hit(user.email)) {
+  if (user && !user.disabled_at && forgotPerEmail.hit(user.email)) {
     const token = randomToken();
     db.prepare("INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
       .run(sha256(token), user.id, Date.now() + 3600_000);

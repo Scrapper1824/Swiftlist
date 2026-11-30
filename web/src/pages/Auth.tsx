@@ -89,20 +89,39 @@ export function LoginPage() {
         </Field>
         <Button type="submit" size="lg" className="w-full" loading={busy}>Sign in</Button>
       </form>
-      <p className="mt-6 text-center text-sm text-muted">
-        New here? <Link to={`/signup${next !== "/lists" ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-medium text-pink-strong hover:underline">Create an account</Link>
-      </p>
+      <SignupHint next={next} />
     </AuthLayout>
   );
 }
 
+function SignupHint({ next }: { next: string }) {
+  const { signupsOpen } = useAuth();
+  if (!signupsOpen) return null;
+  return (
+    <p className="mt-6 text-center text-sm text-muted">
+      New here? <Link to={`/signup${next !== "/lists" ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-medium text-pink-strong hover:underline">Create an account</Link>
+    </p>
+  );
+}
+
 export function SignupPage() {
-  const { user, setUser } = useAuth();
+  const { user, setUser, signupsOpen } = useAuth();
   const nav = useNavigate();
   const next = useNext();
-  const [form, setForm] = useState({ displayName: "", email: "", password: "" });
+  // "website" is a trap field hidden from people; sign-up bots fill it in and get turned away.
+  const [form, setForm] = useState({ displayName: "", email: "", password: "", website: "" });
   const [busy, setBusy] = useState(false);
   if (user) return <Navigate to={next} replace />;
+  if (!signupsOpen) {
+    return (
+      <AuthLayout title="New accounts are closed" subtitle="This Swiftlist isn't taking new sign-ups right now.">
+        <div className="rounded-2xl border border-line bg-surface p-5 text-[15px]">
+          Ask the person who runs it to open sign-ups, or sign in if you already have an account.
+        </div>
+        <p className="mt-6 text-center text-sm"><Link to="/login" className="font-medium text-pink-strong hover:underline">Sign in</Link></p>
+      </AuthLayout>
+    );
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -126,6 +145,9 @@ export function SignupPage() {
         <Field label="Your name"><Input autoComplete="name" required value={form.displayName} onChange={set("displayName")} autoFocus placeholder="What family calls you" /></Field>
         <Field label="Email"><Input type="email" autoComplete="email" required value={form.email} onChange={set("email")} /></Field>
         <Field label="Password" hint="8+ characters"><Input type="password" autoComplete="new-password" minLength={8} required value={form.password} onChange={set("password")} /></Field>
+        <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
+          <label>Website<input type="text" name="website" tabIndex={-1} autoComplete="off" value={form.website} onChange={set("website")} /></label>
+        </div>
         <Button type="submit" size="lg" className="w-full" loading={busy}>Create account</Button>
       </form>
       <p className="mt-6 text-center text-sm text-muted">

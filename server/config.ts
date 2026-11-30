@@ -4,6 +4,7 @@ import path from "node:path";
 if (fs.existsSync(".env")) process.loadEnvFile(".env");
 
 const env = process.env;
+const num = (v: string | undefined, fallback: number) => (v?.trim() && Number.isFinite(Number(v)) ? Math.max(0, Math.floor(Number(v))) : fallback);
 
 export const config = {
   port: Number(env.PORT ?? 3000),
@@ -14,6 +15,15 @@ export const config = {
   dataDir: path.resolve(env.DATA_DIR ?? "./data"),
   trustProxy: env.TRUST_PROXY === "1" || env.TRUST_PROXY === "true",
   isProd: env.NODE_ENV === "production",
+  // Limits for a Swiftlist that strangers can sign up to. The admin is never limited.
+  limits: {
+    listsPerUser: num(env.LIMIT_LISTS_PER_USER, 50),
+    itemsPerList: num(env.LIMIT_ITEMS_PER_LIST, 500),
+    linkChecksPerDay: num(env.LIMIT_LINK_CHECKS_PER_DAY, 300),
+    importsPerDay: num(env.LIMIT_IMPORTS_PER_DAY, 20),
+    signupsPerHour: num(env.LIMIT_SIGNUPS_PER_HOUR, 30),
+    maxUsers: num(env.LIMIT_USERS, 0),
+  },
   smtp: env.SMTP_HOST
     ? {
         host: env.SMTP_HOST,

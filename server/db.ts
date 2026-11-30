@@ -92,6 +92,14 @@ const migrations: string[] = [
   ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0;
   UPDATE users SET is_admin = 1 WHERE id = (SELECT id FROM users ORDER BY created_at LIMIT 1);
   `,
+  // v3: admins can turn accounts off, and site settings such as whether sign-ups are open.
+  `
+  ALTER TABLE users ADD COLUMN disabled_at INTEGER;
+  CREATE TABLE settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  `,
 ];
 
 export const userCount = () => (db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n;
@@ -106,7 +114,18 @@ export function migrate() {
   }
 }
 
-export type User = { id: string; email: string; display_name: string; password_hash: string; is_admin: number; created_at: number };
+export type User = {
+  id: string; email: string; display_name: string; password_hash: string; is_admin: number; created_at: number; disabled_at: number | null;
+};
+
+export function getSetting(key: string): string | null {
+  return (db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined)?.value ?? null;
+}
+export function setSetting(key: string, value: string) {
+  db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
+}
+/** Sign-ups are open unless the admin closed them (or SWIFTLIST_SIGNUPS=closed set the default). */
+export const signupsOpen = () => (getSetting("signups") ?? (/^(closed|off|0|false)$/i.test(process.env.SWIFTLIST_SIGNUPS ?? "") ? "closed" : "open")) === "open";
 export type List = {
   id: string; owner_id: string; title: string; description: string; emoji: string;
   created_at: number; updated_at: number;

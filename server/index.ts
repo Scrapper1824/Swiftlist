@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import cookieParser from "cookie-parser";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { ZodError } from "zod";
-import { cleanupExpired, csrfGuard, loadUser, requireUser } from "./auth.js";
+import { cleanupExpired, csrfGuard, loadUser, rateLimit, requireUser } from "./auth.js";
 import { config, imagesDir } from "./config.js";
 import { migrate } from "./db.js";
 import { adminRouter } from "./routes/admin.js";
@@ -47,6 +47,17 @@ const csp = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+// Behind a reverse proxy without TRUST_PROXY=1, every visitor looks like 127.0.0.1, so the
+// per-address limits would lump everyone together. Say so once.
+let proxyWarned = false;
+app.use((req, _res, next) => {
+  if (!proxyWarned && !config.trustProxy && req.headers["x-forwarded-for"] && /^(::ffff:)?127\.|^::1$/.test(req.socket.remoteAddress ?? "")) {
+    proxyWarned = true;
+    console.warn("[swiftlist] Requests come through a reverse proxy, but TRUST_PROXY isn't set. Set TRUST_PROXY=1 in .env so limits apply per visitor.");
+  }
+  next();
+});
+
 app.use((req, res, next) => {
   res.setHeader("Content-Security-Policy", csp);
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -67,6 +78,8 @@ app.use("/api", (_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
 });
+// A generous ceiling per address on every API call, so one client can't hog the server.
+app.use("/api", rateLimit(600, 60_000));
 app.use("/api", cookieParser(), loadUser, csrfGuard);
 // Saved Amazon list pages can be a few megabytes. Only signed-in users get the big limit, so a
 // stranger can't make the server parse 16 MB requests; every other route keeps the small one.

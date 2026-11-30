@@ -30,6 +30,10 @@ describe("safeFetch refuses private targets", () => {
     await expect(safeFetch(url, { timeoutMs: 2000 })).rejects.toThrow(/isn't allowed/);
   });
 
+  it.each(["http://example.com:22/", "https://example.com:25/", "http://8.8.8.8:6379/"])("refuses non-web port %s", async (url) => {
+    await expect(safeFetch(url, { timeoutMs: 2000 })).rejects.toThrow(/isn't allowed/);
+  });
+
   it("refuses names that resolve to loopback", async () => {
     await expect(safeFetch("http://localhost:9/", { timeoutMs: 2000 })).rejects.toThrow(/isn't allowed/);
   });
@@ -66,6 +70,10 @@ describe("guard proxy for the hidden browser", () => {
 
   it.each(["127.0.0.1", "localhost", "[::1]", "[::ffff:7f00:1]"])("won't tunnel to %s", async (host) => {
     expect(await connect(`${host}:${targetPort}`)).toMatch(/ 40[23] | 502 /);
+  });
+
+  it.each(["127.0.0.1:443", "localhost:443", "8.8.8.8:22"])("won't tunnel to %s (private or not a web port)", async (authority) => {
+    expect(await connect(authority)).toMatch(/ 403 | 502 /);
   });
 
   it("won't forward plain HTTP to the server itself", async () => {

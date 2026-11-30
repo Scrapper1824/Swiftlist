@@ -125,10 +125,15 @@ export type BrowserPage = { url: string; html: string; productJson: unknown };
  * page too, with the cookies the store just handed the browser.
  */
 export async function browserFetch(url: string, jsonPath?: string | null): Promise<BrowserPage | null> {
-  const run = queue.then(() => openPage(url, jsonPath));
+  // One page at a time, and a short line: when it's long, skip the browser rather than queue for ages.
+  if (pending >= MAX_PENDING) return null;
+  pending++;
+  const run = queue.then(() => openPage(url, jsonPath)).finally(() => pending--);
   queue = run.catch(() => {});
   return run;
 }
+const MAX_PENDING = 8;
+let pending = 0;
 
 async function openPage(url: string, jsonPath?: string | null): Promise<BrowserPage | null> {
   const u = new URL(url);

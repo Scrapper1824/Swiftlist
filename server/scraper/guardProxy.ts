@@ -1,6 +1,6 @@
 import http from "node:http";
 import net from "node:net";
-import { guardedLookup, isPrivateAddress } from "./safeFetch.js";
+import { ALLOWED_PORTS, guardedLookup, isPrivateAddress, portOf } from "./safeFetch.js";
 
 /**
  * A tiny forward proxy on 127.0.0.1 that the hidden browser sends all of its traffic through.
@@ -21,7 +21,7 @@ function onConnect(req: http.IncomingMessage, socket: net.Socket, head: Buffer) 
   socket.on("error", () => {});
   const m = /^(\[[^\]]+\]|[^:]+):(\d{1,5})$/.exec(req.url ?? "");
   const port = m ? Number(m[2]) : 0;
-  if (!m || port < 1 || port > 65535 || blockedLiteral(m[1])) {
+  if (!m || !ALLOWED_PORTS.has(port) || blockedLiteral(m[1])) {
     return void socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
   }
   const upstream = net.connect({ host: m[1].replace(/^\[|\]$/g, ""), port, lookup: guardedLookup });
@@ -49,7 +49,9 @@ function onRequest(req: http.IncomingMessage, res: http.ServerResponse) {
   } catch {
     return void res.writeHead(400).end();
   }
-  if (target.protocol !== "http:" || blockedLiteral(target.hostname)) return void res.writeHead(403).end();
+  if (target.protocol !== "http:" || !ALLOWED_PORTS.has(portOf(target)) || blockedLiteral(target.hostname)) {
+    return void res.writeHead(403).end();
+  }
   const headers = { ...req.headers };
   delete headers["proxy-connection"];
   delete headers["proxy-authorization"];

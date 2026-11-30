@@ -82,6 +82,13 @@ export const guardedLookup: LookupFunction = (hostname, options, callback) => {
   });
 };
 
+/**
+ * Ports a store link may use. Anything else (SSH, mail, databases, admin panels on odd ports)
+ * is refused, so nobody can use Swiftlist to poke at services on other people's servers.
+ */
+export const ALLOWED_PORTS = new Set([80, 443, 8080, 8443]);
+export const portOf = (u: URL) => Number(u.port || (u.protocol === "https:" ? 443 : 80));
+
 export type FetchResult = { url: string; status: number; contentType: string; body: Buffer };
 
 const UA =
@@ -95,6 +102,7 @@ export async function safeFetch(
   let url = new URL(rawUrl);
   for (let hop = 0; hop <= (opts.redirects ?? 5); hop++) {
     if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Only http and https links are supported.");
+    if (!ALLOWED_PORTS.has(portOf(url))) throw new Error("That address isn't allowed.");
     if (net.isIP(url.hostname.replace(/^\[|\]$/g, "")) && isPrivateAddress(url.hostname.replace(/^\[|\]$/g, ""))) {
       throw new Error("That address isn't allowed.");
     }

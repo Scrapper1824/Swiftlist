@@ -91,7 +91,7 @@ export function loadUser(req: Request, _res: Response, next: NextFunction) {
   if (token) {
     const row = db.prepare(
       `SELECT u.id, u.email, u.display_name, u.is_admin FROM sessions s JOIN users u ON u.id = s.user_id
-       WHERE s.id_hash = ? AND s.expires_at > ?`,
+       WHERE s.id_hash = ? AND s.expires_at > ? AND u.disabled_at IS NULL`,
     ).get(sha256(token), Date.now()) as UserRow | undefined;
     if (row) req.user = toPublicUser(row);
   }
