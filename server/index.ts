@@ -1,10 +1,11 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import cookieParser from "cookie-parser";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { ZodError } from "zod";
-import { cleanupExpired, csrfGuard, loadUser } from "./auth.js";
+import { cleanupExpired, csrfGuard, loadUser, rateLimit, requireUser } from "./auth.js";
 import { config, imagesDir } from "./config.js";
 import { migrate } from "./db.js";
 import { adminRouter } from "./routes/admin.js";
@@ -21,18 +22,69 @@ const app = express();
 app.disable("x-powered-by");
 if (config.trustProxy) app.set("trust proxy", 1);
 
-app.use((_req, res, next) => {
+// Serve the built web app in production. Its one inline script (the theme picker that runs
+// before first paint) is allowed by hash, so the policy below can forbid every other inline script.
+const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../web");
+const indexHtml = path.join(webDir, "index.html");
+const hasWeb = fs.existsSync(indexHtml);
+const inlineScriptHashes = hasWeb
+  ? [...fs.readFileSync(indexHtml, "utf8").matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)]
+      .map((m) => `'sha256-${crypto.createHash("sha256").update(m[1]).digest("base64")}'`)
+  : [];
+
+const csp = [
+  "default-src 'self'",
+  `script-src 'self' ${inlineScriptHashes.join(" ")}`.trim(),
+  // Motion and toast libraries set inline styles.
+  "style-src 'self' 'unsafe-inline'",
+  // Product pictures are stored locally, but ones that couldn't be downloaded still load from the store.
+  "img-src 'self' data: https:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+// Behind a reverse proxy without TRUST_PROXY=1, every visitor looks like 127.0.0.1, so the
+// per-address limits would lump everyone together. Say so once.
+let proxyWarned = false;
+app.use((req, _res, next) => {
+  if (!proxyWarned && !config.trustProxy && req.headers["x-forwarded-for"] && /^(::ffff:)?127\.|^::1$/.test(req.socket.remoteAddress ?? "")) {
+    proxyWarned = true;
+    console.warn("[swiftlist] Requests come through a reverse proxy, but TRUST_PROXY isn't set. Set TRUST_PROXY=1 in .env so limits apply per visitor.");
+  }
+  next();
+});
+
+app.use((req, res, next) => {
+  res.setHeader("Content-Security-Policy", csp);
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()");
+  // Only over HTTPS: a browser that saw this over plain HTTP on the home network would ignore it anyway.
+  if (req.secure) res.setHeader("Strict-Transport-Security", "max-age=15552000");
   next();
 });
 
 app.use("/images", express.static(imagesDir, { maxAge: "365d", immutable: true, fallthrough: false }));
 
-// Saved Amazon list pages can be a few megabytes; every other route keeps the small limit.
-app.use("/api/lists/:id/import/amazon/preview", express.json({ limit: "16mb" }));
-app.use("/api", express.json({ limit: "100kb" }), cookieParser(), loadUser, csrfGuard);
+// Private data: never let a browser or proxy cache API answers.
+app.use("/api", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
+// A generous ceiling per address on every API call, so one client can't hog the server.
+app.use("/api", rateLimit(600, 60_000));
+app.use("/api", cookieParser(), loadUser, csrfGuard);
+// Saved Amazon list pages can be a few megabytes. Only signed-in users get the big limit, so a
+// stranger can't make the server parse 16 MB requests; every other route keeps the small one.
+app.use("/api/lists/:id/import/amazon/preview", requireUser, express.json({ limit: "16mb" }));
+app.use("/api", express.json({ limit: "100kb" }));
 app.get("/api/health", async (_req, res) => void res.json({ ok: true, version: (await getVersion()).sha }));
 app.use("/api", authRouter);
 app.use("/api", sharedRouter);
@@ -40,11 +92,9 @@ app.use("/api", adminRouter);
 app.use("/api", listsRouter);
 app.use("/api", (_req, res) => void res.status(404).json({ error: "Not found." }));
 
-// Serve the built web app in production.
-const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../web");
-if (fs.existsSync(path.join(webDir, "index.html"))) {
+if (hasWeb) {
   app.use(express.static(webDir, { index: false, maxAge: "1h" }));
-  app.get(/^\/(?!api\/|images\/).*/, (_req, res) => res.sendFile(path.join(webDir, "index.html")));
+  app.get(/^\/(?!api\/|images\/).*/, (_req, res) => res.sendFile(indexHtml));
 }
 
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

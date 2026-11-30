@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { CheckCircle2, CircleAlert, Crown, Download, GitCommitHorizontal, RefreshCw, Sparkles } from "lucide-react";
+import { CheckCircle2, CircleAlert, Crown, Download, GitCommitHorizontal, Power, RefreshCw, Sparkles, Trash2, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -11,7 +11,11 @@ import { useAuth } from "../lib/auth";
 import { timeAgo } from "../lib/format";
 import { setCachedUpdate } from "../lib/updates";
 
-type AdminUser = { id: string; email: string; displayName: string; isAdmin: boolean; createdAt: number; listCount: number };
+type AdminUser = {
+  id: string; email: string; displayName: string; isAdmin: boolean; createdAt: number; disabled: boolean; listCount: number; itemCount: number;
+};
+type Limits = { listsPerUser: number; itemsPerList: number; linkChecksPerDay: number; importsPerDay: number; signupsPerHour: number; maxUsers: number };
+type SiteSettings = { signupsOpen: boolean; limits: Limits };
 
 async function waitForRestart(fromSha: string | null): Promise<string | null> {
   const started = Date.now();
@@ -89,6 +93,50 @@ function BrowserCard() {
   );
 }
 
+/** Whether strangers can create accounts, and the limits every account gets. */
+function SignupsCard() {
+  const [s, setS] = useState<SiteSettings | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api<SiteSettings>("/admin/settings").then(setS).catch(() => {});
+  }, []);
+  if (!s) return null;
+  async function toggle() {
+    setBusy(true);
+    try {
+      const r = await api<SiteSettings>("/admin/settings", { method: "PATCH", body: { signupsOpen: !s!.signupsOpen } });
+      setS(r);
+      toast.success(r.signupsOpen ? "Anyone can create an account now." : "New accounts are closed.");
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const l = s.limits;
+  const show = (n: number) => (n ? n.toLocaleString() : "no limit");
+  return (
+    <section className="rounded-3xl border border-line bg-surface p-6 shadow-card">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="font-display text-lg font-semibold">Sign-ups</h2>
+          <p className="mt-1 text-sm text-muted">
+            {s.signupsOpen ? "Anyone who can open this Swiftlist can create an account." : "Closed. Only people who already have an account can sign in."}
+          </p>
+        </div>
+        <Button variant="secondary" size="sm" onClick={toggle} loading={busy}>
+          {!busy && <UserPlus className="size-4" />} {s.signupsOpen ? "Close sign-ups" : "Open sign-ups"}
+        </Button>
+      </div>
+      <p className="mt-4 rounded-2xl bg-surface-2 p-4 text-sm text-muted">
+        Each account can have {show(l.listsPerUser)} lists of up to {show(l.itemsPerList)} items, check {show(l.linkChecksPerDay)} links
+        and run {show(l.importsPerDay)} imports a day. At most {show(l.signupsPerHour)} new accounts an hour
+        {l.maxUsers ? `, and ${l.maxUsers.toLocaleString()} accounts in total` : ""}. You aren't limited. Change these with the LIMIT_ settings in .env.
+      </p>
+    </section>
+  );
+}
+
 export function AdminPage() {
   const { user } = useAuth();
   const [info, setInfo] = useState<UpdateInfo | null>(null);
@@ -109,11 +157,34 @@ export function AdminPage() {
     }
   }
 
+  const loadUsers = () => api<{ users: AdminUser[] }>("/admin/users").then((r) => setUsers(r.users)).catch(() => {});
+
   useEffect(() => {
     if (!user?.isAdmin) return;
     check();
-    api<{ users: AdminUser[] }>("/admin/users").then((r) => setUsers(r.users)).catch(() => {});
+    loadUsers();
   }, [user?.isAdmin]);
+
+  async function setDisabled(u: AdminUser, disabled: boolean) {
+    try {
+      await api(`/admin/users/${u.id}`, { method: "PATCH", body: { disabled } });
+      toast.success(disabled ? `${u.displayName} is turned off and signed out.` : `${u.displayName} can sign in again.`);
+      loadUsers();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
+
+  async function remove(u: AdminUser) {
+    if (!window.confirm(`Delete ${u.displayName} (${u.email}) and all of their lists? This can't be undone.`)) return;
+    try {
+      await api(`/admin/users/${u.id}`, { method: "DELETE" });
+      toast.success(`${u.displayName}'s account is deleted.`);
+      loadUsers();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
 
   if (user && !user.isAdmin) return <Navigate to="/lists" replace />;
 
@@ -205,6 +276,8 @@ export function AdminPage() {
 
           <BrowserCard />
 
+          <SignupsCard />
+
           <section className="rounded-3xl border border-line bg-surface p-6 shadow-card">
             <h2 className="font-display text-lg font-semibold">People</h2>
             <p className="mt-1 text-sm text-muted">Everyone with an account on this Swiftlist.</p>
@@ -215,10 +288,28 @@ export function AdminPage() {
                     {u.displayName.slice(0, 1).toUpperCase()}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 font-medium">{u.displayName}{u.isAdmin && <Pill className="bg-pink-soft text-pink-strong">Admin</Pill>}</div>
-                    <div className="truncate text-sm text-muted">{u.email}</div>
+                    <div className="flex items-center gap-2 font-medium">
+                      {u.displayName}
+                      {u.isAdmin && <Pill className="bg-pink-soft text-pink-strong">Admin</Pill>}
+                      {u.disabled && <Pill className="bg-surface-2 text-muted">Turned off</Pill>}
+                    </div>
+                    <div className="truncate text-sm text-muted">
+                      {u.email} · {u.listCount} {u.listCount === 1 ? "list" : "lists"}, {u.itemCount} {u.itemCount === 1 ? "item" : "items"} · joined {timeAgo(u.createdAt)}
+                    </div>
                   </div>
-                  <span className="text-sm text-muted">{u.listCount} {u.listCount === 1 ? "list" : "lists"}</span>
+                  {!u.isAdmin && (
+                    <div className="flex shrink-0 gap-1">
+                      <button type="button" onClick={() => setDisabled(u, !u.disabled)} title={u.disabled ? "Turn on" : "Turn off"}
+                        aria-label={u.disabled ? `Turn on ${u.displayName}` : `Turn off ${u.displayName}`}
+                        className={`grid size-9 place-items-center rounded-full hover:bg-surface-2 ${u.disabled ? "text-pink" : "text-muted"}`}>
+                        <Power className="size-4" />
+                      </button>
+                      <button type="button" onClick={() => remove(u)} title="Delete account" aria-label={`Delete ${u.displayName}`}
+                        className="grid size-9 place-items-center rounded-full text-muted hover:bg-surface-2 hover:text-fox">
+                        <Trash2 className="size-4" />
+                      </button>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

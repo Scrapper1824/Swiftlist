@@ -5,6 +5,7 @@ type AuthState = {
   user: User | null;
   loading: boolean;
   needsSetup: boolean;
+  signupsOpen: boolean;
   setNeedsSetup: (v: boolean) => void;
   setUser: (u: User | null) => void;
   logout: () => Promise<void>;
@@ -16,11 +17,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [signupsOpen, setSignupsOpen] = useState(true);
 
   useEffect(() => {
     Promise.all([
       api<{ user: User | null }>("/me").then((r) => setUser(r.user)).catch(() => setUser(null)),
-      api<{ needsSetup: boolean }>("/setup").then((r) => setNeedsSetup(r.needsSetup)).catch(() => {}),
+      api<{ needsSetup: boolean; signupsOpen?: boolean }>("/setup").then((r) => {
+        setNeedsSetup(r.needsSetup);
+        setSignupsOpen(r.signupsOpen !== false);
+      }).catch(() => {}),
     ]).finally(() => setLoading(false));
   }, []);
 
@@ -29,7 +34,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  return <AuthContext.Provider value={{ user, loading, needsSetup, setNeedsSetup, setUser, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, needsSetup, signupsOpen, setNeedsSetup, setUser, logout }}>{children}</AuthContext.Provider>;
 }
 
 export const useAuth = () => useContext(AuthContext);

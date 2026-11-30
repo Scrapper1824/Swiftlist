@@ -27,7 +27,7 @@ Built with **Node.js** (Express + SQLite) and a React web app. No outside servic
 
 ## Run it
 
-You need **Node.js 20 or newer**. Clone the repo (recommended, so one-click updates work) or
+You need **Node.js 22.12 or newer** (24 LTS recommended). Clone the repo (recommended, so one-click updates work) or
 download the [latest release](https://github.com/Scrapper1824/Swiftlist/releases/latest).
 
 ```bash
@@ -90,7 +90,9 @@ npm run typecheck
 | `HOST` | empty | Address to listen on. Empty means all network interfaces; use `127.0.0.1` behind a reverse proxy on the same machine |
 | `PUBLIC_URL` | `http://localhost:3000` | Address family uses; goes into share links and reset emails |
 | `DATA_DIR` | `./data` | Where the database and images are stored |
-| `TRUST_PROXY` | `0` | Set to `1` behind nginx, Caddy, Cloudflare Tunnel, etc. |
+| `TRUST_PROXY` | `0` | Set to `1` behind nginx, Caddy, Cloudflare Tunnel, etc. (only together with `HOST=127.0.0.1`) |
+| `SWIFTLIST_SIGNUPS` | `open` | `closed` starts with new accounts turned off. The admin page can change it. |
+| `LIMIT_*` | see [docs/PUBLIC.md](docs/PUBLIC.md) | Per-account limits for a public Swiftlist |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | empty | Optional, for password-reset emails. Without them, reset links are printed in the server log. |
 
 ## Sharing with family outside your home
@@ -107,7 +109,10 @@ wishes.example.com {
 Live updates use Server-Sent Events, which work through Caddy and nginx out of the box
 (Swiftlist sends `X-Accel-Buffering: no` for nginx).
 
+Letting anyone sign up? Read [docs/PUBLIC.md](docs/PUBLIC.md) first.
+
 ## Docs
 
 - [docs/UBUNTU.md](docs/UBUNTU.md): running on Ubuntu Server with systemd, ufw and HTTPS
+- [docs/PUBLIC.md](docs/PUBLIC.md): opening Swiftlist to the public: HTTPS, sign-ups, limits and abuse protection
 - [docs/PLAN.md](docs/PLAN.md): the design, data model and roadmap

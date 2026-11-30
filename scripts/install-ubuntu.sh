@@ -4,7 +4,7 @@
 #   sudo bash scripts/install-ubuntu.sh
 #
 # What it does (safe to run again; it never touches your data or an existing .env):
-#   1. Installs git, build tools (for better-sqlite3) and Node.js 20+ if needed.
+#   1. Installs git, build tools (for better-sqlite3) and Node.js 22.12+ if needed.
 #   2. Creates a "swiftlist" system user that runs the app.
 #   3. Clones Swiftlist (public, over HTTPS, no GitHub login or key needed) into /opt/swiftlist.
 #      If you point REPO_URL at a private SSH remote instead, it makes a read-only deploy key
@@ -61,21 +61,23 @@ apt-get update -qq
 apt-get install -y -qq ca-certificates curl git openssh-client build-essential python3 >/dev/null
 note "git, build tools and curl are ready."
 
-node_major() { node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
-if [ "$(node_major)" -ge 20 ]; then
+# Swiftlist needs Node.js 22.12 or newer (older 20.x and 22.x releases are out of security support).
+node_ok() { node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 12) ? 0 : 1)' 2>/dev/null; }
+if node_ok; then
   note "Node.js $(node -v) is already installed."
 else
-  # Ubuntu 26.04 ships Node 22, which is all Swiftlist needs. Older Ubuntus get NodeSource's Node 22.
+  # Ubuntu 26.04 ships a new enough Node.js. Older Ubuntus get NodeSource's Node.js 24 LTS.
   candidate="$(apt-cache policy nodejs 2>/dev/null | awk '/Candidate:/ {print $2}' | sed -E 's/^[0-9]+://; s/[^0-9].*//')"
-  if [ -n "$candidate" ] && [ "$candidate" -ge 20 ] 2>/dev/null; then
+  if [ -n "$candidate" ] && [ "$candidate" -ge 22 ] 2>/dev/null; then
     note "Installing Node.js $candidate from Ubuntu…"
     apt-get install -y -qq nodejs npm >/dev/null
-  else
-    note "Ubuntu's Node.js is too old; installing Node.js 22 from NodeSource…"
-    curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null
+  fi
+  if ! node_ok; then
+    note "Ubuntu's Node.js is too old; installing Node.js 24 LTS from NodeSource…"
+    curl -fsSL https://deb.nodesource.com/setup_24.x | bash - >/dev/null
     apt-get install -y -qq nodejs >/dev/null
   fi
-  [ "$(node_major)" -ge 20 ] || die "Couldn't install Node.js 20 or newer."
+  node_ok || die "Couldn't install Node.js 22.12 or newer (found $(node -v 2>/dev/null || echo none))."
   note "Node.js $(node -v) installed."
 fi
 command -v npm >/dev/null || apt-get install -y -qq npm >/dev/null

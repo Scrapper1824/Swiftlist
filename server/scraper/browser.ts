@@ -2,6 +2,7 @@ import dns from "node:dns/promises";
 import fs from "node:fs";
 import net from "node:net";
 import type { Browser, BrowserContext } from "playwright-core";
+import { guardProxyUrl } from "./guardProxy.js";
 import { isPrivateAddress } from "./safeFetch.js";
 
 /**
@@ -64,7 +65,15 @@ async function getBrowser(): Promise<Browser | null> {
       const browser = await chromium.launch({
         executablePath: exe.path,
         headless: true,
-        args: ["--headless=new", "--disable-blink-features=AutomationControlled", "--no-first-run", "--disable-dev-shm-usage"],
+        // Every connection goes through the guard proxy, which refuses home-network and server
+        // addresses at connect time. Playwright also stops Chromium skipping the proxy for localhost.
+        proxy: { server: await guardProxyUrl() },
+        args: [
+          "--headless=new", "--disable-blink-features=AutomationControlled", "--no-first-run", "--disable-dev-shm-usage",
+          // WebRTC and QUIC use UDP, which the proxy can't see, so keep them off.
+          "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+          "--disable-quic",
+        ],
       });
       browser.on("disconnected", () => (browserPromise = null));
       return browser;
@@ -116,10 +125,15 @@ export type BrowserPage = { url: string; html: string; productJson: unknown };
  * page too, with the cookies the store just handed the browser.
  */
 export async function browserFetch(url: string, jsonPath?: string | null): Promise<BrowserPage | null> {
-  const run = queue.then(() => openPage(url, jsonPath));
+  // One page at a time, and a short line: when it's long, skip the browser rather than queue for ages.
+  if (pending >= MAX_PENDING) return null;
+  pending++;
+  const run = queue.then(() => openPage(url, jsonPath)).finally(() => pending--);
   queue = run.catch(() => {});
   return run;
 }
+const MAX_PENDING = 8;
+let pending = 0;
 
 async function openPage(url: string, jsonPath?: string | null): Promise<BrowserPage | null> {
   const u = new URL(url);

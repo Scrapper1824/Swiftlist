@@ -1,0 +1,77 @@
+# Running a public Swiftlist
+
+Swiftlist can run with sign-ups open to anyone on the internet. Follow this checklist before you
+share the address.
+
+## 1. HTTPS through a reverse proxy
+
+Never expose port 3000 directly. Put Caddy, nginx or a Cloudflare Tunnel in front (see
+[UBUNTU.md, section 5](UBUNTU.md#5-https-and-a-real-domain-for-family-outside-your-home)) and set
+these in `.env`:
+
+```
+PUBLIC_URL=https://wishes.example.com
+HOST=127.0.0.1
+TRUST_PROXY=1
+```
+
+- `HOST=127.0.0.1` keeps port 3000 reachable only by the proxy on the same server.
+- `TRUST_PROXY=1` makes Swiftlist use the visitor's real address for its limits. **Only set it
+  together with `HOST=127.0.0.1`**: without a proxy in front, anyone could fake their address and
+  skip the limits. If you forget it behind a proxy, every visitor looks the same and the server log
+  says so.
+- Over HTTPS, sign-in cookies are marked secure and browsers are told to stick to HTTPS (HSTS).
+
+## 2. Sign-ups and accounts
+
+The admin page (crown icon) has the controls:
+
+- **Sign-ups**: open or close new accounts at any time. `SWIFTLIST_SIGNUPS=closed` in `.env` sets
+  the starting state; the admin page setting wins once you change it.
+- **People**: turn an account off (it is signed out everywhere and can't sign in) or delete it with
+  all of its lists.
+
+Built-in protection against sign-up abuse:
+
+- At most 5 new accounts per address per hour, and `LIMIT_SIGNUPS_PER_HOUR` (default 30) for the
+  whole site. `LIMIT_USERS` caps the total number of accounts (0 = no cap).
+- A hidden form field that sign-up bots fill in and people never see.
+- Sign-in is limited per address and per account (10 tries per 15 minutes), and password reset
+  links are single-use and expire after an hour.
+
+## 3. Per-account limits
+
+Every account except the admin gets a fair share. Change them in `.env` (0 turns a limit off):
+
+| Variable | Default | Limit |
+|---|---|---|
+| `LIMIT_LISTS_PER_USER` | `50` | Lists per account |
+| `LIMIT_ITEMS_PER_LIST` | `500` | Items on one list |
+| `LIMIT_LINK_CHECKS_PER_DAY` | `300` | Product links read per account per day (adding a link, Try again) |
+| `LIMIT_IMPORTS_PER_DAY` | `20` | Amazon wish list imports per account per day |
+| `LIMIT_SIGNUPS_PER_HOUR` | `30` | New accounts per hour, whole site |
+| `LIMIT_USERS` | `0` | Accounts in total |
+
+On top of these, every address gets at most 600 API calls a minute and 30 open live-update
+connections.
+
+## 4. The link reader can't be turned against you
+
+When someone adds a link, the server fetches it. Swiftlist makes sure that can't be abused:
+
+- It never connects to your home network, the server itself or other private addresses, however
+  the address is written (IPv6 tricks, DNS that changes its answer, redirects).
+- It only uses web ports (80, 443, 8080, 8443), so it can't be used to probe other services.
+- At most 4 links are read at once, and the hidden browser opens one page at a time with a short
+  queue. A flood of links waits its turn instead of overloading the server.
+- The hidden browser's traffic all goes through the same address checks. Its UDP traffic
+  (WebRTC, QUIC) is turned off.
+
+## 5. Keep it updated and backed up
+
+- Use **Admin → Update Swiftlist** regularly. Updates come from the protected `main` branch on
+  GitHub.
+- Turn on two-factor sign-in for the GitHub account that owns the repository.
+- Back up the `data` folder (see [UBUNTU.md, section 7](UBUNTU.md#7-backups)).
+- Set up `SMTP_*` so password reset emails reach people. Without it, reset links only appear in
+  the server log.

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { randomToken, rateLimit, requireUser } from "../auth.js";
 import { config } from "../config.js";
 import { db, type Item, type List, type Share } from "../db.js";
-import { publish, subscribe } from "../events.js";
+import { disconnect, publish, subscribe } from "../events.js";
 import { AmazonImportError, fetchAmazonList, parseSavedAmazonList } from "../scraper/amazonList.js";
 import { cacheImage, normalizeUrl, guessTitle, saveDataImage, ScrapeError, scrapeProduct } from "../scraper/index.js";
 
@@ -63,11 +63,29 @@ function emitItem(item: Item, event: "item.created" | "item.updated") {
 }
 
 /** Fetches title/price/image for an item in the background and pushes the result live. */
+// Link checks run a few at a time, so a burst of new items (from one person or many) queues up
+// instead of opening hundreds of connections and browser tabs at once.
+const MAX_CHECKS = 4;
+let running = 0;
+const waiting: (() => void)[] = [];
+async function fewAtATime<T>(fn: () => Promise<T>): Promise<T> {
+  // A finishing check hands its slot straight to the next one in line.
+  if (running >= MAX_CHECKS) await new Promise<void>((r) => waiting.push(r));
+  else running++;
+  try {
+    return await fn();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  }
+}
+
 export async function enrichItem(itemId: string) {
   const item = getItem(itemId);
   if (!item?.url) return;
   try {
-    const meta = await scrapeProduct(item.url);
+    const meta = await fewAtATime(() => scrapeProduct(item.url!));
     const image = meta.imageUrl ? (await cacheImage(meta.imageUrl)) ?? meta.imageUrl : null;
     const now = Date.now();
     const current = getItem(itemId);
@@ -123,6 +141,41 @@ export function hostTitle(url: string) {
   }
 }
 
+// ---------- per-account limits ----------
+// Anyone can sign up, so each account gets a fair share. A limit of 0 turns it off; the admin has none.
+
+const daily = new Map<string, { n: number; reset: number }>();
+
+/** Uses `amount` of today's allowance of `kind`; false (with a 429 sent) once it's used up. */
+function takeDaily(req: Request, res: Response, kind: string, limit: number, what: string, amount = 1): boolean {
+  if (!limit || req.user!.isAdmin) return true;
+  const key = `${kind}:${req.user!.id}`;
+  const now = Date.now();
+  let e = daily.get(key);
+  if (!e || e.reset < now) {
+    if (daily.size > 50_000) for (const [k, v] of daily) if (v.reset < now) daily.delete(k);
+    e = { n: 0, reset: now + 24 * 3600_000 };
+    daily.set(key, e);
+  }
+  if (e.n + amount > limit) {
+    res.setHeader("Retry-After", String(Math.ceil((e.reset - now) / 1000)));
+    res.status(429).json({ error: `That's more than today's limit of ${limit} ${what}. Try again tomorrow.`, code: "limit" });
+    return false;
+  }
+  e.n += amount;
+  return true;
+}
+
+/** False (with a 403 sent) when adding `adding` items would take the list past its limit. */
+function roomOnList(req: Request, res: Response, listId: string, adding: number): boolean {
+  const max = config.limits.itemsPerList;
+  if (!max || req.user!.isAdmin) return true;
+  const { n } = db.prepare("SELECT COUNT(*) AS n FROM items WHERE list_id = ?").get(listId) as { n: number };
+  if (n + adding <= max) return true;
+  res.status(403).json({ error: `A list can hold up to ${max} items. Start a new list for the rest.`, code: "limit" });
+  return false;
+}
+
 // ---------- lists ----------
 
 listsRouter.use(requireUser);
@@ -163,6 +216,11 @@ const listInput = z.object({
 
 listsRouter.post("/lists", (req, res) => {
   const body = listInput.parse(req.body);
+  const maxLists = config.limits.listsPerUser;
+  if (maxLists && !req.user!.isAdmin) {
+    const { n } = db.prepare("SELECT COUNT(*) AS n FROM lists WHERE owner_id = ?").get(req.user!.id) as { n: number };
+    if (n >= maxLists) return void res.status(403).json({ error: `You can have up to ${maxLists} lists.`, code: "limit" });
+  }
   const now = Date.now();
   const id = crypto.randomUUID();
   db.prepare("INSERT INTO lists (id, owner_id, title, description, emoji, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -194,13 +252,14 @@ listsRouter.delete("/lists/:id", (req, res) => {
   if (!list) return;
   db.prepare("DELETE FROM lists WHERE id = ?").run(list.id);
   publish(list.id, "list.deleted", { id: list.id });
+  disconnect({ listId: list.id });
   res.json({ ok: true });
 });
 
 listsRouter.get("/lists/:id/events", (req, res) => {
   const list = ownedList(req, res);
   if (!list) return;
-  subscribe({ res, listId: list.id, audience: "owner", name: req.user!.displayName, userId: req.user!.id });
+  subscribe({ res, listId: list.id, audience: "owner", name: req.user!.displayName, userId: req.user!.id, ip: req.ip });
 });
 
 // ---------- items ----------
@@ -221,6 +280,8 @@ listsRouter.post("/lists/:id/items", scrapeLimiter, (req, res) => {
     url = normalizeUrl(body.url);
     if (!/^https?:/.test(url)) return void res.status(400).json({ error: "Only web links are supported." });
   }
+  if (!roomOnList(req, res, list.id, 1)) return;
+  if (url && !takeDaily(req, res, "links", config.limits.linkChecksPerDay, "link checks")) return;
   const now = Date.now();
   const id = crypto.randomUUID();
   const { pos } = db.prepare("SELECT COALESCE(MIN(position), 1) - 1 AS pos FROM items WHERE list_id = ?").get(list.id) as { pos: number };
@@ -235,9 +296,12 @@ listsRouter.post("/lists/:id/items", scrapeLimiter, (req, res) => {
   if (url) void enrichItem(id);
 });
 
+const webLink = (u: string) => /^https?:\/\//i.test(u);
+
 const itemPatch = z.object({
   title: z.string().trim().min(1).max(300),
-  url: z.string().trim().url().max(2000).nullable(),
+  // Only web links: a javascript: or data: link would run on the pages family members open.
+  url: z.string().trim().url().max(2000).refine(webLink, "Only web links are supported.").nullable(),
   priceCents: z.number().int().min(0).max(1_000_000_000).nullable(),
   currency: z.string().trim().length(3).toUpperCase().nullable(),
   imageUrl: z.string().trim().max(2000).nullable(),
@@ -277,6 +341,7 @@ listsRouter.post("/items/:itemId/refresh", scrapeLimiter, async (req, res) => {
   const item = ownedItem(req, res);
   if (!item) return;
   if (!item.url) return void res.status(400).json({ error: "This item has no link to check." });
+  if (!takeDaily(req, res, "links", config.limits.linkChecksPerDay, "link checks")) return;
   db.prepare("UPDATE items SET fetch_status = 'pending' WHERE id = ?").run(item.id);
   emitItem(getItem(item.id)!, "item.updated");
   await enrichItem(item.id);
@@ -314,6 +379,7 @@ listsRouter.post("/lists/:id/import/amazon/preview", importLimiter, async (req, 
     url: z.string().trim().min(1).max(2000).optional(),
     html: z.string().min(1).max(15_000_000).optional(),
   }).refine((b) => b.url || b.html, "Paste the link to your Amazon wish list.").parse(req.body);
+  if (!takeDaily(req, res, "imports", config.limits.importsPerDay, "imports")) return;
   try {
     const result = body.html ? parseSavedAmazonList(body.html) : await fetchAmazonList(body.url!);
     // Saved pages carry pictures inline; store them now so the preview and import use small local links.
@@ -359,6 +425,7 @@ listsRouter.post("/lists/:id/import", (req, res) => {
     items: z.array(importItem).min(1, "Pick at least one item.").max(500),
     storeName: z.string().trim().max(60).default("Amazon"),
   }).parse(req.body);
+  if (!roomOnList(req, res, list.id, items.length)) return;
 
   const now = Date.now();
   const { pos } = db.prepare("SELECT COALESCE(MIN(position), 1) - 1 AS pos FROM items WHERE list_id = ?").get(list.id) as { pos: number };
@@ -427,5 +494,7 @@ listsRouter.delete("/shares/:shareId", (req, res) => {
   if (!share) return void res.status(404).json({ error: "Share link not found." });
   db.prepare("UPDATE shares SET revoked_at = ? WHERE id = ?").run(Date.now(), share.id);
   publish(share.list_id, "share.revoked", { token: share.token }, "shared");
+  // People who opened the revoked link stop getting live updates right away.
+  disconnect({ shareId: share.id });
   res.json({ ok: true });
 });
