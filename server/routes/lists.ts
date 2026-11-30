@@ -6,7 +6,7 @@ import { config } from "../config.js";
 import { db, type Item, type List, type Share } from "../db.js";
 import { publish, subscribe } from "../events.js";
 import { AmazonImportError, fetchAmazonList, parseSavedAmazonList } from "../scraper/amazonList.js";
-import { cacheImage, normalizeUrl, scrapeProduct } from "../scraper/index.js";
+import { cacheImage, normalizeUrl, saveDataImage, scrapeProduct } from "../scraper/index.js";
 
 export const listsRouter = Router();
 
@@ -299,6 +299,10 @@ listsRouter.post("/lists/:id/import/amazon/preview", importLimiter, async (req, 
   }).refine((b) => b.url || b.html, "Paste the link to your Amazon wish list.").parse(req.body);
   try {
     const result = body.html ? parseSavedAmazonList(body.html) : await fetchAmazonList(body.url!);
+    // Saved pages carry pictures inline; store them now so the preview and import use small local links.
+    for (const item of result.items) {
+      if (item.imageUrl?.startsWith("data:")) item.imageUrl = await saveDataImage(item.imageUrl);
+    }
     const existing = new Set(
       (db.prepare("SELECT url FROM items WHERE list_id = ? AND url IS NOT NULL").all(list.id) as { url: string }[])
         .map((r) => normalizeUrl(r.url)),
@@ -323,7 +327,9 @@ const importItem = z.object({
   url: z.string().trim().url().max(2000).refine((u) => /^https?:\/\//i.test(u)).nullable(),
   priceCents: z.number().int().min(0).max(1_000_000_000).nullable(),
   currency: z.string().trim().length(3).toUpperCase().nullable(),
-  imageUrl: z.string().trim().url().max(2000).refine((u) => /^https?:\/\//i.test(u)).nullable(),
+  imageUrl: z.string().trim().max(2000)
+    .refine((u) => /^https?:\/\/\S+$/i.test(u) || /^\/images\/[a-f0-9]{32}\.(jpg|png|webp|gif|avif)$/.test(u), "Image must be a web link.")
+    .nullable(),
   note: z.string().max(2000).default(""),
   quantity: z.number().int().min(1).max(99).default(1),
 });

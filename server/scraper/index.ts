@@ -49,3 +49,19 @@ export async function cacheImage(imageUrl: string): Promise<string | null> {
     return null;
   }
 }
+
+/** Stores a picture that came inline in a saved page (data:image/...;base64) and returns its local path. */
+export async function saveDataImage(dataUri: string): Promise<string | null> {
+  const m = dataUri.match(/^data:(image\/[a-z]+);base64,([A-Za-z0-9+/=\s]+)$/i);
+  const ext = m && EXT[m[1].toLowerCase()];
+  if (!m || !ext) return null;
+  const body = Buffer.from(m[2], "base64");
+  if (body.length < 200 || body.length > 6_000_000) return null;
+  const name = `${crypto.createHash("sha256").update(body).digest("hex").slice(0, 32)}.${ext}`;
+  try {
+    await fs.writeFile(path.join(imagesDir, name), body);
+    return `/images/${name}`;
+  } catch {
+    return null;
+  }
+}

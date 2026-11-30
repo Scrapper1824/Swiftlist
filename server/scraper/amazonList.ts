@@ -66,9 +66,14 @@ export function canonicalListUrl(u: URL): string {
 
 const clean = (s: string | undefined | null, max = 300) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
-/** Amazon serves thumbnails like `abc._SS135_.jpg`. Dropping the size token gives the full image. */
+/**
+ * Amazon serves thumbnails like `abc._SS135_.jpg`. Dropping the size token gives the full image.
+ * Pages saved from a browser often inline pictures as data URIs; real ones are kept (the server
+ * stores them as files), and tiny lazy-load placeholders are dropped.
+ */
 export function fullSizeImage(src: string | undefined | null): string | null {
-  if (!src || src.startsWith("data:")) return null;
+  if (!src) return null;
+  if (src.startsWith("data:")) return /^data:image\/(jpeg|png|webp|gif|avif);base64,/.test(src) && src.length > 400 ? src : null;
   return src.replace(/\._[A-Z0-9_,]+_\.(jpe?g|png|webp|gif)(\?.*)?$/i, ".$1");
 }
 
@@ -109,14 +114,22 @@ export function parseAmazonListPage(html: string, pageUrl: string): AmazonListPa
   const origin = `${base.protocol}//${base.host}`;
   const items: AmazonListItem[] = [];
 
-  $("li[data-itemid], li[data-id].g-item-sortable").each((_i, node) => {
+  // Desktop layout: li[data-itemid] with itemName_/itemPrice_/itemImage_ ids.
+  // Mobile layout (what phones get, and what a page saved on a phone contains): li#itemWrapper_*
+  // with item_title_/image_ ids and the ASIN in data-csa-c-item-id.
+  $("li[data-itemid], li[data-id].g-item-sortable, li[id^='itemWrapper_'], li.awl-item-wrapper").each((_i, node) => {
     const li = $(node) as unknown as cheerio.Cheerio<never>;
-    const itemId = li.attr("data-itemid") || li.attr("data-id") || "";
+    const itemId = li.attr("data-itemid") || li.attr("data-id") || (li.attr("id") ?? "").replace(/^itemWrapper_/, "");
     const nameEl = li.find('a[id^="itemName_"]').first();
-    const title = clean(nameEl.attr("title") || nameEl.text() || li.find('[id^="itemName_"]').first().text());
+    const mobileTitle = li.find('[id^="item_title_"]').first();
+    const title = clean(
+      nameEl.attr("title") || nameEl.text() || li.find('[id^="itemName_"]').first().text() ||
+      mobileTitle.text() || li.find("img[alt]").first().attr("alt"),
+    );
     if (!title) return;
-    const href = nameEl.attr("href");
-    const asin = asinOf(li, href);
+    const href = nameEl.attr("href") || mobileTitle.closest("a").attr("href") || li.find('a[href*="/dp/"]').first().attr("href");
+    const csaAsin = li.find('[data-csa-c-item-type="asin"][data-csa-c-item-id]').first().attr("data-csa-c-item-id");
+    const asin = asinOf(li, href) ?? (csaAsin && /^[A-Z0-9]{10}$/i.test(csaAsin) ? csaAsin.toUpperCase() : null);
     let url: string | null = null;
     if (asin) url = `${origin}/dp/${asin}`;
     else if (href) {
@@ -126,27 +139,32 @@ export function parseAmazonListPage(html: string, pageUrl: string): AmazonListPa
       } catch { /* no link */ }
     }
 
-    const priceText = clean(li.find('[id^="itemPrice_"] .a-offscreen').first().text()) ||
-      clean(li.find('[id^="itemPrice_"]').first().text());
+    const priceText =
+      clean(li.find('[id^="itemPrice_"] .a-offscreen').first().text()) ||
+      clean(li.find('[id^="itemPrice_"]').first().text()) ||
+      clean(li.find('.a-price:not([data-a-strike="true"]) > .a-offscreen').first().text());
     const attrPrice = Number(li.attr("data-price"));
     let priceCents = parsePrice(priceText) ?? (Number.isFinite(attrPrice) && attrPrice > 0 ? Math.round(attrPrice * 100) : null);
     if (priceCents === 0) priceCents = null;
     const currency = priceCents == null ? null : currencyFromText(priceText) ?? currencyFromDomain(base.hostname);
 
-    const img = li.find('[id^="itemImage_"] img').first();
-    const imageUrl = fullSizeImage(img.attr("src") || img.attr("data-src"));
+    const img = li.find('[id^="itemImage_"] img, [id^="image_"] img').first();
+    const imageUrl = fullSizeImage(img.attr("data-a-hires") || img.attr("src") || img.attr("data-src"));
 
     const note = clean(li.find('[id^="itemComment_"]').first().text(), 2000);
     const requested = parseInt(clean(li.find('[id^="itemRequested_"]').first().text()), 10);
 
     items.push({
-      key: asin ?? itemId ?? url ?? title,
+      key: asin ?? (itemId || url || title),
       title, url, priceCents, currency, imageUrl, note,
       quantity: Number.isFinite(requested) && requested > 0 ? Math.min(requested, 99) : 1,
     });
   });
 
-  const listName = clean($("#profile-list-name").first().text() || $("#list-header h1, #wl-list-info h1").first().text()) || null;
+  const listName = clean(
+    $("#profile-list-name").first().text() || $('[id^="listTitle_"]').first().text() ||
+    $("#list-header h1, #wl-list-info h1").first().text(),
+  ) || null;
 
   let nextUrl: string | null = null;
   const more = $('input[name="showMoreUrl"]').attr("value");

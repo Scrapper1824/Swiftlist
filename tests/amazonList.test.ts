@@ -133,6 +133,20 @@ describe("fetchAmazonList", () => {
   });
 });
 
+describe("phone layout", () => {
+  it("reads the mobile list page Amazon serves to phones", () => {
+    const r = parseSavedAmazonList(fixture("amazon-wishlist-mobile.html"));
+    expect(r.listName).toBe("Christmas/Birthday");
+    expect(r.items).toHaveLength(2);
+    expect(r.items[0]).toMatchObject({
+      key: "B08MWKDR4Q", title: 'Pizza Steel PRO 1/4" Thick Square Baking Steel', url: "https://www.amazon.com/dp/B08MWKDR4Q",
+      priceCents: 7499, currency: "USD", quantity: 1,
+    });
+    expect(r.items[0].imageUrl).toMatch(/^data:image\/jpeg;base64,/);
+    expect(r.items[1]).toMatchObject({ key: "B0DHXBF78D", priceCents: null, currency: null, imageUrl: null });
+  });
+});
+
 describe("parseSavedAmazonList", () => {
   it("reads a page saved from the browser, using its canonical store", () => {
     const r = parseSavedAmazonList(fixture("amazon-wishlist.html"));
