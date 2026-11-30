@@ -3,55 +3,94 @@ import { useId } from "react";
 
 const CREAM = "#fff8f5";
 const INK = "#1f1720";
+const LINE = "#3b1d2e";
+
+const HEAD = "M32 14 C41 14 48 18 51 24 C54 29 56 33 57 36 C50 40 42 47 32 58 C22 47 14 40 7 36 C8 33 10 29 13 24 C16 18 23 14 32 14 Z";
+const CHEEKS =
+  "M9.5 34.5 C14 34 19 35.5 23 38.5 Q27 40.6 28.8 36.8 Q32 34.6 35.2 36.8 Q37 40.6 41 38.5 C45 35.5 50 34 54.5 34.5 L60 36.6 L54.6 38.2 L58.6 41.6 L52.2 41.8 L53.4 45 C46 47 39 51.5 32 57.8 C25 51.5 18 47 10.6 45 L11.8 41.8 L5.4 41.6 L9.4 38.2 L4 36.6 Z";
+const EARS = [
+  { outer: "M10 4 L27 16 L13 28 Z", inner: "M13.5 9.5 L22.5 16.5 L19.5 17.3 L21 20 L17.4 19.8 L17.6 23 L15.2 21.6 Z", origin: "22px", dir: -1 },
+  { outer: "M54 4 L37 16 L51 28 Z", inner: "M50.5 9.5 L41.5 16.5 L44.5 17.3 L43 20 L46.6 19.8 L46.4 23 L48.8 21.6 Z", origin: "42px", dir: 1 },
+];
+const EYES = [
+  {
+    shape: "M17.2 29.4 Q19.2 24.6 23.6 25.1 Q27.6 25.8 27.5 29.8 Q26.6 33.6 22.4 33.6 Q18.4 33.3 17.2 29.4 Z",
+    lid: "M15.4 27.4 L17.2 28.9 Q19.2 24.4 23.6 24.8 Q26.6 25.2 27.6 27.6",
+    cx: 22.4,
+  },
+  {
+    shape: "M46.8 29.4 Q44.8 24.6 40.4 25.1 Q36.4 25.8 36.5 29.8 Q37.4 33.6 41.6 33.6 Q45.6 33.3 46.8 29.4 Z",
+    lid: "M48.6 27.4 L46.8 28.9 Q44.8 24.4 40.4 24.8 Q37.4 25.2 36.4 27.6",
+    cx: 41.6,
+  },
+];
 
 /** The Swiftlist fox. `perk` makes the ears twitch (used while a link is loading). */
 export function Fox({ size = 40, perk = false, className = "" }: { size?: number; perk?: boolean; className?: string }) {
   const id = useId().replace(/:/g, "");
   const fill = `url(#fox-${id})`;
-  const ear = perk
-    ? { rotate: [0, -10, 4, -6, 0], transition: { duration: 1.1, repeat: Infinity, repeatDelay: 0.4 } }
-    : { rotate: 0 };
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" className={className} aria-hidden="true">
+    <svg width={size} height={size} viewBox="-2 -2 68 68" className={className} aria-hidden="true">
       <defs>
         <linearGradient id={`fox-${id}`} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#f472b6" />
           <stop offset="1" stopColor="#f97316" />
         </linearGradient>
+        <radialGradient id={`iris-${id}`} cx=".5" cy=".35" r=".7">
+          <stop offset="0" stopColor="#fbbf24" />
+          <stop offset="1" stopColor="#d97706" />
+        </radialGradient>
+        {EYES.map((e, i) => (
+          <clipPath key={i} id={`eye${i}-${id}`}>
+            <path d={e.shape} />
+          </clipPath>
+        ))}
       </defs>
-      {/* Ears, with a soft inner ear */}
-      <motion.g style={{ originX: "22px", originY: "22px" }} animate={ear}>
-        <path d="M9 5 L27 17 L13 29 Z" fill={fill} stroke={fill} strokeWidth="3" strokeLinejoin="round" />
-        <path d="M13 10 L23 17 L15 24 Z" fill={CREAM} opacity=".6" />
-      </motion.g>
-      <motion.g style={{ originX: "42px", originY: "22px" }}
-        animate={perk ? { ...ear, rotate: [0, 10, -4, 6, 0] } : { rotate: 0 }}>
-        <path d="M55 5 L37 17 L51 29 Z" fill={fill} stroke={fill} strokeWidth="3" strokeLinejoin="round" />
-        <path d="M51 10 L41 17 L49 24 Z" fill={CREAM} opacity=".6" />
-      </motion.g>
-      {/* Head: fluffy cheeks tapering to a pointed chin */}
-      <path d="M32 15 C40 15 46 18 51 23 L58 35 C50 38 42 46 32 59 C22 46 14 38 6 35 L13 23 C18 18 24 15 32 15 Z"
-        fill={fill} stroke={fill} strokeWidth="2" strokeLinejoin="round" />
-      {/* White muzzle (fixed cream so it never turns dark in dark mode) */}
-      <path d="M9.5 35 C15 34 21 36 27 41 Q32 44 37 41 C43 36 49 34 54.5 35 C47.5 38.5 40.5 45 32 55.5 C23.5 45 16.5 38.5 9.5 35 Z"
-        fill={CREAM} />
+      {/* Outline around the head and cheek fluff */}
+      <g fill={LINE} stroke={LINE} strokeWidth="5" strokeLinejoin="round">
+        <path d={HEAD} />
+        <path d={CHEEKS} />
+      </g>
+      {/* Ears, each with its own outline and fluffy inner ear */}
+      {EARS.map((e, i) => (
+        <motion.g key={i} style={{ originX: e.origin, originY: "22px" }}
+          animate={perk
+            ? { rotate: [0, 10 * e.dir, -4 * e.dir, 6 * e.dir, 0], transition: { duration: 1.1, repeat: Infinity, repeatDelay: 0.4 } }
+            : { rotate: 0 }}>
+          <path d={e.outer} fill={LINE} stroke={LINE} strokeWidth="9" strokeLinejoin="round" />
+          <path d={e.outer} fill={fill} stroke={fill} strokeWidth="4" strokeLinejoin="round" />
+          <path d={e.inner} fill={CREAM} opacity=".85" />
+        </motion.g>
+      ))}
+      <path d={HEAD} fill={fill} />
+      {/* Cream cheek fluff and muzzle (fixed colour so it never turns dark in dark mode) */}
+      <path d={CHEEKS} fill={CREAM} stroke={CREAM} strokeWidth="1" strokeLinejoin="round" />
+      {/* Eyes: amber irises with a shine; they blink every few seconds */}
       <motion.g animate={{ scaleY: [1, 1, 0.1, 1] }} transition={{ duration: 4, times: [0, 0.92, 0.96, 1], repeat: Infinity }}
-        style={{ originY: "30px" }}>
-        <ellipse cx="23" cy="30" rx="2.8" ry="3.3" fill={INK} />
-        <ellipse cx="41" cy="30" rx="2.8" ry="3.3" fill={INK} />
-        <circle cx="24" cy="28.8" r="1" fill="#fff" />
-        <circle cx="42" cy="28.8" r="1" fill="#fff" />
+        style={{ originY: "29.5px" }}>
+        {EYES.map((e, i) => (
+          <g key={i}>
+            <path d={e.shape} fill="#fff" />
+            <g clipPath={`url(#eye${i}-${id})`}>
+              <circle cx={e.cx} cy="29.6" r="3.6" fill={`url(#iris-${id})`} />
+              <ellipse cx={e.cx} cy="29.7" rx="1.3" ry="2.2" fill={INK} />
+              <circle cx={e.cx + 1.2} cy="28.2" r="1.15" fill="#fff" />
+              <circle cx={e.cx - 1.1} cy="31.4" r=".55" fill="#fff" />
+            </g>
+            <path d={e.lid} fill="none" stroke={INK} strokeWidth="1.4" strokeLinecap="round" />
+          </g>
+        ))}
       </motion.g>
-      {/* Nose and a small, gentle mouth */}
-      <path d="M28.6 43.2 Q32 41.8 35.4 43.2 Q34.4 46 32 46.8 Q29.6 46 28.6 43.2 Z" fill={INK} />
-      <path d="M32 46.8 V48.6 M29.4 49.6 Q30.8 51 32 48.6 Q33.2 51 34.6 49.6" fill="none" stroke={INK} strokeWidth="1.2"
+      {/* Nose, small mouth and whiskers */}
+      <path d="M28.8 40.4 Q32 39 35.2 40.4 Q34.6 43.3 32 44.1 Q29.4 43.3 28.8 40.4 Z" fill={INK} />
+      <ellipse cx="31" cy="40.6" rx="1.1" ry=".5" fill="#fff" opacity=".6" />
+      <path d="M32 44.1 V45.8 M29.6 46.6 Q31 47.8 32 45.8 Q33 47.8 34.4 46.6" fill="none" stroke={INK} strokeWidth="1.1"
         strokeLinecap="round" strokeLinejoin="round" />
-      {/* Whiskers */}
-      <g stroke={INK} strokeWidth="0.9" strokeLinecap="round" opacity=".5">
-        <path d="M26.5 45 L17 42.5" />
-        <path d="M26.5 47 L19 47.5" />
-        <path d="M37.5 45 L47 42.5" />
-        <path d="M37.5 47 L45 47.5" />
+      <g fill="none" stroke={INK} strokeWidth="1" strokeLinecap="round" opacity=".45">
+        <path d="M26.8 43.2 Q23 42 19.4 42.6" />
+        <path d="M27 45.2 Q23.8 45.2 20.8 46.4" />
+        <path d="M37.2 43.2 Q41 42 44.6 42.6" />
+        <path d="M37 45.2 Q40.2 45.2 43.2 46.4" />
       </g>
     </svg>
   );
