@@ -19,7 +19,9 @@ export function serializeItem(i: Item) {
   ).get(i.id) as { price_cents: number } | undefined;
   // The store's own "was" price wins; otherwise a drop since the item was added still shows.
   const listPrice = onlyIfHigher(i.list_price_cents, i.price_cents);
-  const dropped = first && i.price_cents != null && first.price_cents > i.price_cents ? first.price_cents : null;
+  // Stores that convert prices for each visitor move by a cent or two every day with exchange
+  // rates; only a drop of at least 2% counts as a real one.
+  const dropped = first && i.price_cents != null && i.price_cents <= first.price_cents * 0.98 ? first.price_cents : null;
   return {
     id: i.id, listId: i.list_id, url: i.url, title: i.title, priceCents: i.price_cents, currency: i.currency,
     imageUrl: i.image_url, storeName: i.store_name, note: i.note, priority: i.priority, quantity: i.quantity,

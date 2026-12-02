@@ -4,7 +4,7 @@ import path from "node:path";
 import { imagesDir } from "../config.js";
 import { onlyIfHigher, parseProduct, prettyHost, type ProductMeta } from "./parse.js";
 import { browserFetch } from "./browser.js";
-import { looksLikeShopify, parseShopifyProduct, shopifyJsonUrl } from "./shopify.js";
+import { looksLikeShopify, parseShopifyProduct, shopifyActiveCurrency, shopifyJsonUrl } from "./shopify.js";
 import { safeFetch } from "./safeFetch.js";
 
 const cache = new Map<string, { at: number; meta: ProductMeta }>();
@@ -51,7 +51,10 @@ export async function scrapeProduct(rawUrl: string, opts: { fresh?: boolean } = 
   const variant = new URL(url).searchParams.get("variant");
   const incomplete = !meta || meta.priceCents == null || !meta.imageUrl;
   const jsonUrl = shopifyJsonUrl(finalUrl) ?? shopifyJsonUrl(url);
-  if (jsonUrl && (incomplete || (variant && looksLikeShopify(html)))) {
+  // The currency the store shows this visitor, which can differ from the one in its price tags.
+  const active = html ? shopifyActiveCurrency(html) : null;
+  const converted = Boolean(active && meta?.currency && active !== meta.currency);
+  if (jsonUrl && (incomplete || converted || (variant && looksLikeShopify(html)))) {
     const shop = await fetchShopify(jsonUrl, variant);
     if (shop) {
       const host = new URL(finalUrl).hostname;
@@ -61,7 +64,10 @@ export async function scrapeProduct(rawUrl: string, opts: { fresh?: boolean } = 
         title: shop.title ?? meta?.title ?? null,
         priceCents,
         listPriceCents: listFor(priceCents, shop, meta),
-        currency: meta?.currency ?? store?.currency ?? null,
+        // Product JSON prices are in the visitor's currency, not always the shop's own.
+        currency: shop.priceCents != null
+          ? active ?? (await shopifyCartCurrency(jsonUrl)) ?? meta?.currency ?? store?.currency ?? null
+          : meta?.currency ?? store?.currency ?? null,
         imageUrl: shop.imageUrl ?? meta?.imageUrl ?? null,
         storeName: meta?.storeName ?? store?.name ?? prettyHost(host),
       };
@@ -83,7 +89,9 @@ export async function scrapeProduct(rawUrl: string, opts: { fresh?: boolean } = 
         imageUrl: viaBrowser.imageUrl ?? meta?.imageUrl ?? null,
         storeName: meta?.storeName ?? viaBrowser.storeName,
       };
-      if (meta.priceCents != null && !meta.currency && jsonUrl) meta.currency = (await shopifyStore(jsonUrl)).currency;
+      if (meta.priceCents != null && !meta.currency && jsonUrl) {
+        meta.currency = (await shopifyCartCurrency(jsonUrl)) ?? (await shopifyStore(jsonUrl)).currency;
+      }
       if (meta.priceCents == null) meta.currency = null;
     }
   }
@@ -115,7 +123,8 @@ async function fromBrowser(url: string, jsonUrl: string | null, variant: string 
     title: shop?.title ?? parsed.title,
     priceCents: shop?.priceCents ?? parsed.priceCents,
     listPriceCents: shop?.priceCents != null ? shop.listPriceCents ?? null : parsed.listPriceCents,
-    currency: parsed.currency,
+    // The product JSON is in the currency the page shows, which the page names in Shopify.currency.
+    currency: shop?.priceCents != null ? shopifyActiveCurrency(page.html) ?? parsed.currency : parsed.currency,
     imageUrl: shop?.imageUrl ?? parsed.imageUrl,
     storeName: parsed.storeName,
   };
@@ -160,6 +169,12 @@ async function fetchJson(url: string): Promise<unknown> {
 
 async function fetchShopify(jsonUrl: string, variant: string | null) {
   return parseShopifyProduct(await fetchJson(jsonUrl), variant);
+}
+
+/** The currency the store's cart (and product JSON) uses for this visitor. */
+async function shopifyCartCurrency(jsonUrl: string): Promise<string | null> {
+  const c = (await fetchJson(new URL("/cart.js", jsonUrl).toString())) as { currency?: unknown } | null;
+  return typeof c?.currency === "string" && /^[A-Z]{3}$/.test(c.currency) ? c.currency : null;
 }
 
 /** When the page was blocked, the store's /meta.json still gives its real name and currency. */

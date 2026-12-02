@@ -20,6 +20,16 @@ export function shopifyJsonUrl(pageUrl: string): string | null {
   return `${u.origin}${m[1]}/products/${m[2]}.js`;
 }
 
+/**
+ * The currency a Shopify page shows its prices in. Stores that sell abroad (Shopify Markets) convert
+ * prices for each visitor, so a European shop shows a US visitor dollars, while its og:price tags
+ * and /meta.json still name the shop's own currency. The product JSON uses the visitor's currency.
+ */
+export function shopifyActiveCurrency(html: string): string | null {
+  const m = html.slice(0, 600_000).match(/Shopify\.currency\s*=\s*\{[^}]*?"active"\s*:\s*"([A-Z]{3})"/);
+  return m ? m[1] : null;
+}
+
 /** True when the page HTML was rendered by Shopify. */
 export function looksLikeShopify(html: string): boolean {
   return /cdn\.shopify\.com|Shopify\.shop\s*=|shopify-digital-wallet|\/cdn\/shop\//.test(html.slice(0, 400_000));
