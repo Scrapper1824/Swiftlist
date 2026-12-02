@@ -114,6 +114,43 @@ describe("scrapeProduct on Shopify stores", () => {
     expect(await scrapeProduct(link)).toMatchObject({ priceCents: 59900, currency: "USD", storeName: "Whole Latte Love" });
   });
 
+  it("uses the currency the store shows, not its own (Shopify Markets)", async () => {
+    // A European shop showing a US visitor dollars: its price tags still say EUR.
+    const eu = "https://shop.gaggimate.eu/products/gaggimate-pro-kit?variant=63750233489738";
+    const page = `<html><head><meta property="og:site_name" content="GaggiMate">
+      <meta property="og:title" content="GaggiMate Pro Kit">
+      <meta property="og:image" content="https://shop.gaggimate.eu/cdn/shop/files/kit.png">
+      <meta property="og:price:amount" content="194.00"><meta property="og:price:currency" content="EUR">
+      <script>var Shopify = Shopify || {}; Shopify.shop = "gaggimate.myshopify.com"; Shopify.locale = "en";
+      Shopify.currency = {"active":"USD","rate":"1.106955"}; Shopify.country = "US";</script></head></html>`;
+    const product = {
+      title: "GaggiMate Pro Kit", price: 19400,
+      variants: [{ id: 63750233489738, title: "Gaggia Classic Pro / Evo / E24 (2019 - 2025) - M4 K-Type", price: 26600, compare_at_price: null, available: true }],
+    };
+    safeFetch.mockImplementation(async (url: string) =>
+      url.includes("/products/") && url.endsWith(".js")
+        ? reply(200, "application/javascript", JSON.stringify(product))
+        : reply(200, "text/html", page, url),
+    );
+    const { scrapeProduct } = await import("../server/scraper/index");
+    expect(await scrapeProduct(eu)).toMatchObject({ priceCents: 26600, currency: "USD", storeName: "GaggiMate" });
+    // Without a variant in the link, the page's EUR tag still isn't mixed with dollar prices.
+    vi.resetModules();
+    const { scrapeProduct: again } = await import("../server/scraper/index");
+    expect(await again(eu.split("?")[0])).toMatchObject({ priceCents: 26600, currency: "USD" });
+  });
+
+  it("asks the cart for the currency when the page is blocked", async () => {
+    safeFetch.mockImplementation(async (url: string) => {
+      if (url.includes("/products/") && url.endsWith(".js")) return reply(200, "application/javascript", JSON.stringify(productJson));
+      if (url.endsWith("/cart.js")) return reply(200, "application/json", '{"items":[],"currency":"CAD"}');
+      if (url.endsWith("/meta.json")) return reply(200, "application/json", '{"name":"Whole Latte Love","currency":"USD"}');
+      return reply(403, "text/html", "<html>Access denied</html>", url);
+    });
+    const { scrapeProduct } = await import("../server/scraper/index");
+    expect(await scrapeProduct(link)).toMatchObject({ priceCents: 59900, currency: "CAD" });
+  });
+
   it("names the item from its link when the store blocks everything", async () => {
     safeFetch.mockImplementation(async (url: string) =>
       url.endsWith("/meta.json")

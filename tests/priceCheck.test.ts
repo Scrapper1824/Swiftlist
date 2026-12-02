@@ -63,6 +63,14 @@ describe("original price on items", () => {
     expect(serializeItem(item("a"))).toMatchObject({ originalPriceCents: 32500, onSale: true });
   });
 
+  it("only counts a drop since the item was added when it is at least 2%", () => {
+    addItem("a", { price_cents: 26600 });
+    db.prepare("INSERT INTO price_history (item_id, price_cents, checked_at) VALUES ('a', 26800, 1)").run();
+    expect(serializeItem(item("a"))).toMatchObject({ originalPriceCents: null });
+    db.prepare("UPDATE items SET price_cents = 24900 WHERE id = 'a'").run();
+    expect(serializeItem(item("a"))).toMatchObject({ originalPriceCents: 26800, onSale: false });
+  });
+
   it("hides a regular price that is no longer above the price", () => {
     addItem("a", { list_price_cents: 80000 });
     expect(serializeItem(item("a"))).toMatchObject({ originalPriceCents: null, onSale: false });
