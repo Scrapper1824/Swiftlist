@@ -195,3 +195,30 @@ describe("original (regular) price of sale items", () => {
     expect(parseProduct(fixture("amazon.html"), "https://www.amazon.com/dp/B0BDHWDR12").listPriceCents).toBeNull();
   });
 });
+
+describe("Amazon buy box (pages as Amazon served them in December 2026)", () => {
+  const amazon = (name: string, asin: string) => parseProduct(fixture(name), `https://www.amazon.com/dp/${asin}`);
+
+  it("reads the price and list price from the main price box, not other products on the page", () => {
+    // v1.4.1 missed the $449.99 list price; older versions showed another product's $174.08.
+    expect(amazon("amazon-crispi.html", "B0H52Y63RJ")).toMatchObject({
+      title: "Ninja Crispi™ Microwave & Air Fryer, FusionCrisp™, 14-in-1, Black",
+      priceCents: 34999, listPriceCents: 44999, currency: "USD", storeName: "Amazon",
+    });
+  });
+
+  it("uses the new offer the buy box shows, not the hidden used one", () => {
+    expect(amazon("amazon-dz401.html", "B096X9LGJ1")).toMatchObject({ priceCents: 17999, listPriceCents: 22999, currency: "USD" });
+  });
+
+  it("reads a used-only offer, with no list price", () => {
+    expect(amazon("amazon-used-only.html", "B0DS2WQZ2M")).toMatchObject({ priceCents: 649999, listPriceCents: null, currency: "USD" });
+    expect(amazon("amazon-used-only-2.html", "B0DS2WQZ2M")).toMatchObject({ priceCents: 649999, listPriceCents: null, currency: "USD" });
+  });
+
+  it("gives no price rather than a wrong one when the buy box has none", () => {
+    const html = fixture("amazon-used-only-2.html")
+      .replace(/<div id="rightCol">[\s\S]*?<div id="availability">/, '<div id="rightCol"><div id="availability">');
+    expect(parseProduct(html, "https://www.amazon.com/dp/B0DS2WQZ2M").priceCents).toBeNull();
+  });
+});

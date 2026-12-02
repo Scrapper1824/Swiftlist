@@ -1,4 +1,5 @@
 import * as cheerio from "cheerio";
+import type { AnyNode } from "domhandler";
 
 export type ProductMeta = {
   title: string | null;
@@ -156,47 +157,93 @@ function meta($: cheerio.CheerioAPI, ...names: string[]): string | null {
   return null;
 }
 
-/** The main price box on an Amazon product page (desktop and phone layouts). */
-const AMAZON_PRICE_BOX = [
-  "#corePriceDisplay_desktop_feature_div", "#corePrice_feature_div", "#corePrice_desktop",
-  "#corePriceDisplay_mobile_feature_div", "#corePrice_mobile_feature_div", "#apex_desktop", "#apex_mobile",
-].join(", ");
+/** Hidden parts of an Amazon page: the used-offer row of the buy box, closed popovers and so on. */
+const AMAZON_HIDDEN = ".aok-hidden, .a-hidden, [style*='display:none'], [style*='display: none']";
+const visible = ($: cheerio.CheerioAPI) => (_: number, el: AnyNode) => $(el).closest(AMAZON_HIDDEN).length === 0;
+
+/** Price text from an Amazon price box: the screen-reader copy, or the whole and fraction shown on screen. */
+function amazonBoxPrice($: cheerio.CheerioAPI, box: cheerio.Cheerio<AnyNode>): string {
+  const label = box.find("#apex-pricetopay-accessibility-label").first().text();
+  if (/\d/.test(label)) return label.replace(/with\s+\d+\s*percent.*$/i, "");
+  let pay = box.find(".priceToPay, .apex-pricetopay-value").first();
+  if (!pay.length) pay = box.find(".a-price:not(.a-text-price)").filter(visible($)).first();
+  const off = pay.find(".a-offscreen").first().text();
+  if (/\d/.test(off)) return off;
+  const whole = pay.find(".a-price-whole").first().text().replace(/[^\d,]/g, "");
+  if (!whole) return "";
+  const frac = pay.find(".a-price-fraction").first().text().replace(/\D/g, "") || "00";
+  return `${pay.find(".a-price-symbol").first().text()}${whole}.${frac}`;
+}
 
 /**
- * Amazon's "List Price" / "Typical price", struck through next to a deal. Only read from the main
- * price box: the rest of the page is full of other products' crossed-out prices (sponsored items,
- * "compare with similar", bundles), which once made a $29.99 tamper look like it was cut from $325.
+ * Reads the price in Amazon's buy box for the variant in the link: the main price box when it has an
+ * offer (never the hidden used-offer row or other products further down the page), then a used-only
+ * offer, then older layouts. Amazon pages are full of other prices (sponsored items, "compare with
+ * similar", bundles, "New & Used from"), so nothing is ever read from the page at large.
  */
-function amazonListPrice($: cheerio.CheerioAPI): string {
-  const hidden = ".aok-hidden, .a-hidden, [style*='display:none'], [style*='display: none']";
-  const box = $(AMAZON_PRICE_BOX).first();
-  if (!box.length) return "";
+function amazonPrice($: cheerio.CheerioAPI): { price: string; list: string; currency: string | null } {
+  const boxes = $("#corePriceDisplay_desktop_feature_div, #corePriceDisplay_mobile_feature_div, #corePrice_feature_div, #corePrice_mobile_feature_div, #corePrice_desktop")
+    .filter(visible($));
+  // The price box with the list price is the one Amazon shows; the plain corePrice copy is a fallback.
+  const ordered = [
+    ...boxes.toArray().filter((el) => /corePriceDisplay/.test($(el).attr("id") ?? "")),
+    ...boxes.toArray().filter((el) => !/corePriceDisplay/.test($(el).attr("id") ?? "")),
+  ];
+  let price = "";
+  for (const el of ordered) {
+    price = amazonBoxPrice($, $(el));
+    if (price) break;
+  }
+  let list = "";
+  for (const el of ordered) {
+    list = amazonListPrice($, $(el));
+    if (list) break;
+  }
+  if (!price) {
+    // A page with only a used (or renewed) offer shows it in its own buy box.
+    price =
+      $("#usedBuySection .offer-price").filter(visible($)).first().text() ||
+      $('#buybox input[name="items[0.base][customerVisiblePrice][displayString]"]').first().attr("value") ||
+      $("#priceblock_dealprice, #priceblock_ourprice, #price_inside_buybox, #newBuyBoxPrice").first().text() ||
+      "";
+  }
+  if (!list && price) {
+    // The "quick view" summary repeats the list price of the offer shown.
+    const pqv = $("#pqv-price-list-price");
+    if (/list\s*price/i.test(pqv.text())) list = pqv.find(".a-text-strike").first().text();
+  }
+  const currency =
+    $('#buybox input[name="items[0.base][customerVisiblePrice][currencyCode]"]').first().attr("value") ?? null;
+  return { price, list, currency };
+}
+
+/**
+ * Amazon's "List Price" / "Typical price", struck through next to a deal, from one price box.
+ * It must be visible and labelled: the page is full of other products' crossed-out prices,
+ * which once made a $29.99 tamper look like it was cut from $325.
+ */
+function amazonListPrice($: cheerio.CheerioAPI, box: cheerio.Cheerio<AnyNode>): string {
+  const label = box.find(".apex-basisprice-offscreen-label").filter(visible($)).first().text();
+  if (/list\s*price|typical/i.test(label) && /\d/.test(label)) return label;
   const struck = box
     .find('.basisPrice .a-price[data-a-strike="true"] .a-offscreen, .a-price.a-text-price[data-a-strike="true"] .a-offscreen')
-    .filter((_, el) => $(el).closest(hidden).length === 0)
+    .filter(visible($))
     .first();
   if (!struck.length) return "";
-  // A struck-through price there must be labelled as the list or typical price, or as "was".
-  const label = struck.closest(".basisPrice, .a-section, td, tr, span.a-size-small, div").first().text();
-  return /list\s*price|typical|\bwas\b|regular|precio|prix|preis|\bRRP\b|\bM\.?R\.?P/i.test(label) ? struck.text() : "";
+  const around = struck.closest(".basisPrice, .a-section, td, tr, span.a-size-small, div").first().text();
+  return /list\s*price|typical|\bwas\b|regular|precio|prix|preis|\bRRP\b|\bM\.?R\.?P/i.test(around) ? struck.text() : "";
 }
 
 /** Store-specific selectors for big retailers whose metadata is thin or script-rendered. */
 function fromAdapters($: cheerio.CheerioAPI, host: string): Partial<ProductMeta> {
   if (/(^|\.)amazon\./.test(host)) {
-    const priceText =
-      $("#corePrice_feature_div .a-price:not(.a-text-price) .a-offscreen").first().text() ||
-      $("#corePriceDisplay_desktop_feature_div .priceToPay .a-offscreen").first().text() ||
-      $("#corePriceDisplay_desktop_feature_div .a-price:not(.a-text-price) .a-offscreen").first().text() ||
-      $(".a-price:not(.a-text-price) .a-offscreen").first().text() ||
-      $("#priceblock_dealprice, #priceblock_ourprice").first().text();
-    const listText = amazonListPrice($);
+    const { price: priceText, list: listText, currency } = amazonPrice($);
     const img = $("#landingImage").attr("data-old-hires") || $("#landingImage").attr("src") || $("#imgBlkFront").attr("src");
     return {
       title: $("#productTitle").text().trim() || null,
       priceCents: parsePrice(priceText),
       listPriceCents: parsePrice(listText),
-      currency: currencyFromText(priceText),
+      currency: currency ?? currencyFromText(priceText),
       imageUrl: img || null,
       storeName: "Amazon",
     };
