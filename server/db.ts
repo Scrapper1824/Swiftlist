@@ -109,6 +109,13 @@ const migrations: string[] = [
   ALTER TABLE items ADD COLUMN price_checked_at INTEGER;
   CREATE INDEX items_price_check ON items(price_checked_at) WHERE url IS NOT NULL;
   `,
+  // v5: Amazon prices read before v1.4.2 could come from other products on the page, which made
+  // "Price drop" compare against a wrong first price. Start their history over; the price check
+  // at start reads them again.
+  `
+  DELETE FROM price_history WHERE item_id IN (SELECT id FROM items WHERE url LIKE '%amazon.%' OR url LIKE '%amzn.%');
+  UPDATE items SET list_price_cents = NULL WHERE list_price_manual = 0 AND (url LIKE '%amazon.%' OR url LIKE '%amzn.%');
+  `,
 ];
 
 export const userCount = () => (db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n;
