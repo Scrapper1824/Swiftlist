@@ -9,11 +9,11 @@ import { ItemCard, ItemSkeletonGrid } from "../components/ItemCard";
 import { ImportSheet } from "../components/ImportSheet";
 import { ItemEditor } from "../components/ItemEditor";
 import { ShareSheet } from "../components/ShareSheet";
-import { Button, Field, Input, Sheet, Textarea } from "../components/ui";
+import { Button, Empty, Field, IconButton, Input, Sheet, Textarea } from "../components/ui";
 import { api, type Item, type List, type Presence } from "../lib/api";
 import { formatPrice } from "../lib/format";
 import { useEventStream } from "../lib/useEventStream";
-import { EMOJIS } from "./Lists";
+import { EmojiGrid } from "./Lists";
 
 export type SortKey = "mine" | "priority" | "price-asc" | "price-desc" | "newest";
 export const SORTS: [SortKey, string][] = [
@@ -80,8 +80,8 @@ function AddItemBar({ listId, onAdded }: { listId: string; onAdded: (i: Item) =>
 
   return (
     <form onSubmit={submit}
-      className="group relative flex items-center gap-2 rounded-full border border-line bg-surface p-1.5 pl-5 shadow-card transition focus-within:border-pink focus-within:ring-4 focus-within:ring-pink/15">
-      <Link2 className="size-5 shrink-0 text-pink" />
+      className="group relative flex items-center gap-2 rounded-card bg-well p-1.5 pl-3.5 shadow-[inset_0_0_0_1px_var(--border-strong)] transition-shadow duration-150 focus-within:shadow-[inset_0_0_0_1px_var(--accent-line),0_0_0_3px_var(--accent-soft)]">
+      <Link2 className="size-4 shrink-0 text-faint transition-colors group-focus-within:text-accent" />
       <input
         ref={inputRef}
         value={value}
@@ -95,11 +95,11 @@ function AddItemBar({ listId, onAdded }: { listId: string; onAdded: (i: Item) =>
           }
         }}
         placeholder="Paste a link or name a wish…"
-        className="h-11 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted/70"
+        className="h-10 min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-faint"
         aria-label="Product link or item name"
       />
-      <Button type="submit" size="lg" loading={busy} disabled={!value.trim()} className="shrink-0">
-        <Plus className="size-5" /><span className="hidden sm:inline">{parsed.title ? "Add item" : "Add"}</span>
+      <Button type="submit" loading={busy} disabled={!value.trim()} className="shrink-0">
+        <Plus className="size-4" /><span className="hidden sm:inline">{parsed.title ? "Add item" : "Add"}</span>
       </Button>
     </form>
   );
@@ -128,14 +128,12 @@ function EditListSheet({ list, open, onClose, onSaved, onDeleted }: {
   }
   return (
     <Sheet open={open} onClose={onClose} title="List settings">
-      <form onSubmit={save} className="space-y-4">
+      <form onSubmit={save} className="space-y-3.5">
         <Field label="Name"><Input required maxLength={80} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
         <Field label="Description" hint="Optional"><Textarea rows={2} maxLength={500} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
-        <div className="grid grid-cols-6 gap-1.5 min-[400px]:grid-cols-8">
-          {EMOJIS.map((em) => (
-            <button type="button" key={em} onClick={() => setF({ ...f, emoji: em })}
-              className={`grid aspect-square place-items-center rounded-xl text-xl transition ${f.emoji === em ? "bg-pink-soft ring-2 ring-pink" : "hover:bg-surface-2"}`}>{em}</button>
-          ))}
+        <div>
+          <div className="mb-1.5 text-sm font-medium text-muted">Icon</div>
+          <EmojiGrid value={f.emoji} onChange={(emoji) => setF({ ...f, emoji })} />
         </div>
         <div className="flex items-center justify-between gap-3 pt-2">
           <Button type="button" variant="danger" onClick={remove}><Trash2 className="size-4" /> {confirm ? "Tap again to delete" : "Delete list"}</Button>
@@ -151,10 +149,7 @@ export function PresenceBadge({ presence, live }: { presence: Presence; live: bo
   const total = names.length + presence.guests;
   return (
     <div className="flex items-center gap-2 text-sm text-muted">
-      <span className="relative flex size-2.5">
-        {live && <span className="absolute inline-flex size-full animate-ping rounded-full bg-pink opacity-60" />}
-        <span className={`relative inline-flex size-2.5 rounded-full ${live ? "bg-pink" : "bg-line"}`} />
-      </span>
+      <span className={`size-[7px] shrink-0 rounded-full ${live ? "bg-ok" : "animate-pulse bg-faint"}`} />
       <AnimatePresence mode="wait">
         <motion.span key={total} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }}>
           {!live ? "Reconnecting…" : total === 0 ? "Live" :
@@ -234,51 +229,50 @@ export function ListPage() {
   }
 
   if (!list || !items) {
-    return <AppShell><div className="skeleton mb-8 h-24 rounded-3xl" /><ItemSkeletonGrid /></AppShell>;
+    return <AppShell><div className="skeleton mb-6 h-20 rounded-card" /><ItemSkeletonGrid /></AppShell>;
   }
 
   return (
     <AppShell right={<Button variant="secondary" onClick={() => setSharing(true)}><Share2 className="size-4" /> Share</Button>}>
       <PageFade>
-        <Link to="/lists" className="-my-2 inline-flex items-center gap-1 py-2 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> All lists</Link>
+        <Link to="/lists" className="-ml-1 inline-flex items-center gap-1 rounded-[8px] px-1 py-1 text-sm text-muted transition-colors hover:text-ink"><ArrowLeft className="size-3.5" /> All lists</Link>
         <div className="mt-3 flex items-start justify-between gap-2 sm:gap-4">
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
-            <motion.span layoutId={`emoji-${list.id}`} className="grid size-14 shrink-0 place-items-center rounded-3xl bg-gradient-to-br from-pink-soft to-fox-soft text-3xl shadow-card sm:size-16 sm:text-4xl">
+            <span className="grid size-12 shrink-0 place-items-center rounded-card bg-fill-hover text-2xl shadow-[inset_0_0_0_1px_var(--border)] sm:size-14 sm:text-3xl">
               {list.emoji}
-            </motion.span>
+            </span>
             <div className="min-w-0">
-              <h1 className="line-clamp-2 break-words font-display text-2xl font-semibold leading-tight tracking-tight sm:truncate sm:text-4xl">{list.title}</h1>
+              <h1 className="line-clamp-2 break-words font-display text-2xl font-semibold leading-tight sm:truncate sm:text-3xl">{list.title}</h1>
               <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span className="text-sm text-muted">{items.length} {items.length === 1 ? "item" : "items"}{total ? ` · about ${total}` : ""}</span>
+                <span className="text-sm text-faint">{items.length} {items.length === 1 ? "item" : "items"}{total ? ` · about ${total}` : ""}</span>
                 <PresenceBadge presence={presence} live={live} />
               </div>
             </div>
           </div>
           <div className="flex shrink-0 gap-2">
-            <Button variant="ghost" className="-mr-2 size-11 px-0 sm:mr-0" onClick={() => setSettings(true)} aria-label="List settings"><MoreHorizontal className="size-5" /></Button>
+            <IconButton onClick={() => setSettings(true)} aria-label="List settings" title="List settings"><MoreHorizontal className="size-[18px]" /></IconButton>
           </div>
         </div>
-        {list.description && <p className="mt-4 max-w-2xl text-muted">{list.description}</p>}
+        {list.description && <p className="mt-3 max-w-2xl leading-relaxed text-muted">{list.description}</p>}
 
-        <div className="mt-8"><AddItemBar listId={list.id} onAdded={(i) => setItems((xs) => (xs?.some((x) => x.id === i.id) ? xs : [...(xs ?? []), i]))} /></div>
+        <div className="mt-6"><AddItemBar listId={list.id} onAdded={(i) => setItems((xs) => (xs?.some((x) => x.id === i.id) ? xs : [...(xs ?? []), i]))} /></div>
         <div className="mt-2 flex justify-end">
           <Button variant="ghost" size="sm" onClick={() => setImporting(true)}><Download className="size-4" /> Import from Amazon</Button>
         </div>
 
         {items.length > 0 && (
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-            <div className="no-scrollbar -mx-1 flex max-w-full gap-1 overflow-x-auto rounded-full bg-surface-2 p-1 text-sm sm:mx-0">
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="segmented no-scrollbar max-w-full overflow-x-auto">
               {SORTS.map(([k, label]) => (
-                <button key={k} onClick={() => { setSort(k); setReordering(false); }}
-                  className={`relative h-9 shrink-0 rounded-full px-3.5 font-medium transition ${sort === k ? "text-ink" : "text-muted hover:text-ink"}`}>
-                  {sort === k && <motion.span layoutId="sort-pill" className="absolute inset-0 rounded-full bg-surface shadow-card" />}
+                <button key={k} aria-pressed={sort === k} onClick={() => { setSort(k); setReordering(false); }} className="segment">
+                  {sort === k && <motion.span layoutId="sort-pill" className="segment-thumb" transition={{ duration: 0.18 }} />}
                   <span className="relative">{label}</span>
                 </button>
               ))}
             </div>
             <div className="flex gap-2">
               {sort === "mine" && items.length > 1 && (
-                <Button variant={reordering ? "primary" : "ghost"} size="sm" onClick={() => setReordering((r) => !r)}>
+                <Button variant={reordering ? "primary" : "secondary"} size="sm" onClick={() => setReordering((r) => !r)}>
                   <GripVertical className="size-4" /> {reordering ? "Done" : "Reorder"}
                 </Button>
               )}
@@ -286,30 +280,28 @@ export function ListPage() {
           </div>
         )}
 
-        <div className="mt-6">
+        <div className="mt-4">
           {items.length === 0 ? (
-            <div className="flex flex-col items-center rounded-3xl border border-dashed border-pink/30 bg-surface/70 px-6 py-16 text-center">
-              <Fox size={88} />
-              <h2 className="mt-4 font-display text-2xl font-semibold">Nothing here yet</h2>
-              <p className="mt-2 max-w-sm text-muted">Copy a link from any store and paste it above. The fox will fetch the name, price and picture for you.</p>
-              <Button variant="secondary" className="mt-5" onClick={() => setImporting(true)}><Download className="size-4" /> Import an Amazon wish list</Button>
-            </div>
+            <Empty mark={<Fox size={34} />} title="Nothing here yet"
+              action={<Button variant="secondary" onClick={() => setImporting(true)}><Download className="size-4" /> Import an Amazon wish list</Button>}>
+              Copy a link from any store and paste it above. The fox will fetch the name, price and picture for you.
+            </Empty>
           ) : reordering ? (
-            <Reorder.Group axis="y" values={sorted} onReorder={(next) => setItems(next.map((x, i) => ({ ...x, position: i })))} className="mx-auto max-w-2xl space-y-2">
+            <Reorder.Group axis="y" values={sorted} onReorder={(next) => setItems(next.map((x, i) => ({ ...x, position: i })))} className="mx-auto max-w-2xl space-y-1.5">
               {sorted.map((item) => (
                 <Reorder.Item key={item.id} value={item} onDragEnd={() => saveOrder(sortItems(items, "mine"))}
-                  className="flex cursor-grab items-center gap-3 rounded-2xl border border-line bg-surface p-2 pr-4 shadow-card active:cursor-grabbing">
-                  <GripVertical className="size-5 shrink-0 text-muted" />
-                  <div className="size-12 shrink-0 overflow-hidden rounded-xl bg-white">
+                  className="card flex cursor-grab items-center gap-3 p-2 pr-4 active:cursor-grabbing active:bg-fill-active">
+                  <GripVertical className="size-4 shrink-0 text-faint" />
+                  <div className={`size-11 shrink-0 overflow-hidden rounded-ctl ${item.imageUrl ? "photo" : "bg-fill-hover"}`}>
                     {item.imageUrl && <img src={item.imageUrl} alt="" className="size-full object-contain p-1" draggable={false} />}
                   </div>
-                  <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
-                  <span className="text-sm text-muted">{formatPrice(item.priceCents, item.currency)}</span>
+                  <span className="min-w-0 flex-1 truncate font-semibold">{item.title}</span>
+                  <span className="text-sm tabular-nums text-muted">{formatPrice(item.priceCents, item.currency)}</span>
                 </Reorder.Item>
               ))}
             </Reorder.Group>
           ) : (
-            <motion.div layout className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <motion.div layout className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <AnimatePresence mode="popLayout">
                 {sorted.map((item) => (
                   <ItemCard key={item.id} item={item} isNew={newIds.has(item.id)} onEdit={() => setEditing(item)}

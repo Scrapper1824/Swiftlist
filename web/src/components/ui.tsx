@@ -8,21 +8,32 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   loading?: boolean;
 };
 
+/** Shared class names so links and selects can look like the controls below. */
+export const ctl = {
+  base:
+    "inline-flex items-center justify-center gap-[7px] font-semibold whitespace-nowrap select-none transition-colors duration-150 " +
+    "disabled:opacity-40 disabled:pointer-events-none",
+  size: {
+    sm: "h-8 px-3 text-sm rounded-[8px] sm:h-7 sm:px-[11px]",
+    md: "h-10 px-3.5 text-[13px] rounded-ctl sm:h-[34px]",
+    lg: "h-11 px-4 text-[13.5px] rounded-ctl sm:h-[38px]",
+  },
+  variant: {
+    primary: "bg-accent text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_6px_18px_-8px_rgba(255,92,26,0.7)] hover:bg-accent-hi",
+    secondary: "bg-fill-hover text-ink shadow-[inset_0_0_0_1px_var(--border)] hover:bg-fill-active",
+    ghost: "text-muted hover:bg-fill-active hover:text-ink",
+    danger: "text-bad hover:bg-bad-soft",
+  },
+  field:
+    "w-full rounded-ctl bg-well px-3 text-ink shadow-[inset_0_0_0_1px_var(--border-strong)] outline-none transition-shadow duration-150 " +
+    "placeholder:text-faint focus:shadow-[inset_0_0_0_1px_var(--accent-line),0_0_0_3px_var(--accent-soft)] disabled:opacity-50",
+};
+
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
   { variant = "primary", size = "md", loading, className = "", children, disabled, ...rest }, ref,
 ) {
-  const base =
-    "inline-flex items-center justify-center gap-2 rounded-full font-medium transition-all duration-200 " +
-    "active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none select-none whitespace-nowrap";
-  const sizes = { sm: "h-9 px-3.5 text-sm sm:h-8 sm:px-3", md: "h-10 px-4 text-sm", lg: "h-12 px-6 text-base" };
-  const variants = {
-    primary: "bg-pink text-white shadow-[0_6px_20px_-6px_rgb(236_72_153/0.6)] hover:bg-pink-strong hover:shadow-[0_10px_24px_-8px_rgb(236_72_153/0.7)] dark:text-[#1f1720]",
-    secondary: "bg-surface text-ink border border-line hover:border-pink/40 hover:bg-surface-2",
-    ghost: "text-muted hover:text-ink hover:bg-surface-2",
-    danger: "bg-red-500/10 text-red-600 hover:bg-red-500/15 dark:text-red-400",
-  };
   return (
-    <button ref={ref} className={`${base} ${sizes[size]} ${variants[variant]} ${className}`} disabled={disabled || loading} {...rest}>
+    <button ref={ref} className={`${ctl.base} ${ctl.size[size]} ${ctl.variant[variant]} ${className}`} disabled={disabled || loading} {...rest}>
       {loading && <Loader2 className="size-4 animate-spin" />}
       {children}
     </button>
@@ -30,41 +41,30 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 });
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input({ className = "", ...rest }, ref) {
-  return (
-    <input
-      ref={ref}
-      className={`h-11 w-full rounded-xl border border-line bg-surface px-3.5 text-[15px] text-ink placeholder:text-muted/70 outline-none transition focus:border-pink focus:ring-4 focus:ring-pink/15 ${className}`}
-      {...rest}
-    />
-  );
+  return <input ref={ref} className={`${ctl.field} h-10 text-[13.5px] sm:h-[34px] ${className}`} {...rest} />;
 });
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea({ className = "", ...rest }, ref) {
-  return (
-    <textarea
-      ref={ref}
-      className={`w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-[15px] text-ink placeholder:text-muted/70 outline-none transition focus:border-pink focus:ring-4 focus:ring-pink/15 resize-none ${className}`}
-      {...rest}
-    />
-  );
+  return <textarea ref={ref} className={`${ctl.field} resize-none py-2 text-[13.5px] leading-normal ${className}`} {...rest} />;
 });
 
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <label className="block space-y-1.5">
-      <span className="flex items-baseline justify-between text-sm font-medium text-ink">
+    <label className="flex flex-col gap-1.5">
+      <span className="flex items-baseline justify-between gap-3 text-sm font-medium text-muted">
         {label}
-        {hint && <span className="text-xs font-normal text-muted">{hint}</span>}
+        {hint && <span className="text-xs font-normal text-faint">{hint}</span>}
       </span>
       {children}
     </label>
   );
 }
 
-const EASE_OUT = [0.32, 0.72, 0, 1] as const;
+const EASE_OUT = [0.2, 0.7, 0.2, 1] as const;
 
 /**
- * Bottom sheet on phones, centred dialog on larger screens.
+ * Bottom sheet on phones, centred dialog on larger screens. The page behind is
+ * blurred and the dialog itself is frosted glass.
  * Animates only transform and opacity (GPU-friendly) and focuses the field
  * marked `data-autofocus` after the open animation, so the keyboard and
  * focus scrolling never fight the animation.
@@ -88,16 +88,16 @@ export function Sheet({ open, onClose, title, children, wide }: {
   return (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label={title}>
-          <motion.div className="absolute inset-0 bg-[#1f1720]/45" onClick={onClose}
+        <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-8" role="dialog" aria-modal="true" aria-label={title}>
+          <motion.div className="scrim absolute inset-0" onClick={onClose}
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            transition={{ duration: 0.2, ease: "linear" }} style={{ willChange: "opacity" }} />
+            transition={{ duration: 0.16, ease: "linear" }} style={{ willChange: "opacity" }} />
           <motion.div
             ref={panel}
-            className={`relative w-full ${wide ? "sm:max-w-2xl" : "sm:max-w-md"} max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-3xl sm:rounded-3xl bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-6 shadow-lift`}
-            initial={{ y: 28, opacity: 0, scale: 0.985 }}
-            animate={{ y: 0, opacity: 1, scale: 1, transition: { duration: 0.26, ease: EASE_OUT } }}
-            exit={{ y: 20, opacity: 0, scale: 0.985, transition: { duration: 0.16, ease: "easeIn" } }}
+            className={`glass-heavy relative w-full ${wide ? "sm:max-w-[640px]" : "sm:max-w-[440px]"} max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-[20px] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4 sm:rounded-[20px] sm:px-[22px] sm:pb-[22px] sm:pt-[18px]`}
+            initial={{ y: 24, opacity: 0, scale: 0.985 }}
+            animate={{ y: 0, opacity: 1, scale: 1, transition: { duration: 0.22, ease: EASE_OUT } }}
+            exit={{ y: 16, opacity: 0, scale: 0.985, transition: { duration: 0.14, ease: "easeIn" } }}
             style={{ willChange: "transform, opacity" }}
             onAnimationComplete={(def) => {
               if (def === "exit" || (typeof def === "object" && def && "opacity" in def && (def as { opacity: number }).opacity === 0)) return;
@@ -105,12 +105,10 @@ export function Sheet({ open, onClose, title, children, wide }: {
               if (el && !panel.current?.contains(document.activeElement)) el.focus({ preventScroll: true });
             }}
           >
-            <div className="mx-auto -mt-2 mb-3 h-1 w-10 rounded-full bg-line sm:hidden" />
-            <div className="mb-4 flex items-center justify-between gap-4">
+            <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-border-strong sm:hidden" />
+            <div className="mb-4 flex items-center justify-between gap-3">
               <h2 className="font-display text-xl font-semibold">{title}</h2>
-              <button onClick={onClose} className="grid size-9 place-items-center rounded-full text-muted hover:bg-surface-2 hover:text-ink" aria-label="Close">
-                <X className="size-5" />
-              </button>
+              <IconButton onClick={onClose} aria-label="Close" className="-mr-1.5"><X className="size-[18px]" /></IconButton>
             </div>
             {children}
           </motion.div>
@@ -120,6 +118,35 @@ export function Sheet({ open, onClose, title, children, wide }: {
   );
 }
 
-export function Pill({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${className}`}>{children}</span>;
+/** A square, quiet button for a single icon. */
+export function IconButton({ className = "", children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button type="button"
+      className={`inline-grid size-9 shrink-0 place-items-center rounded-[8px] text-muted transition-colors duration-150 hover:bg-fill-active hover:text-ink disabled:opacity-35 sm:size-[30px] ${className}`}
+      {...rest}>
+      {children}
+    </button>
+  );
+}
+
+/** Small tag. `accent` is for the few tags that matter (sale, new, must have). */
+export function Pill({ children, tone = "neutral", className = "" }: { children: ReactNode; tone?: "neutral" | "accent" | "glass"; className?: string }) {
+  const tones = {
+    neutral: "bg-fill-active text-muted",
+    accent: "bg-accent-soft text-accent-hi",
+    glass: "glass text-ink",
+  };
+  return <span className={`inline-flex h-5 items-center gap-1 rounded-chip px-[7px] text-[11px] font-semibold ${tones[tone]} ${className}`}>{children}</span>;
+}
+
+/** Quiet empty state: a small mark, a title, a line of text and an action. */
+export function Empty({ mark, title, children, action }: { mark: ReactNode; title: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="card flex flex-col items-center px-6 py-14 text-center">
+      <div className="mb-[18px] grid size-[52px] place-items-center rounded-card bg-fill-hover text-accent shadow-[inset_0_0_0_1px_var(--border)]">{mark}</div>
+      <h2 className="font-display text-2xl font-semibold">{title}</h2>
+      <p className="mt-1.5 max-w-sm leading-relaxed text-muted">{children}</p>
+      {action && <div className="mt-5">{action}</div>}
+    </div>
+  );
 }
