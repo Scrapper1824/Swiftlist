@@ -3,9 +3,9 @@ import { CheckCircle2, CircleAlert, Crown, Download, GitCommitHorizontal, Power,
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { toast } from "sonner";
-import { AppShell, PageFade } from "../components/AppShell";
+import { AppShell, Avatar, PageFade, PageHead } from "../components/AppShell";
 import { Fox } from "../components/Fox";
-import { Button, Pill } from "../components/ui";
+import { Button, IconButton, Pill } from "../components/ui";
 import { api, type UpdateInfo } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { timeAgo } from "../lib/format";
@@ -36,20 +36,24 @@ async function waitForRestart(fromSha: string | null): Promise<string | null> {
 
 function UpdatingOverlay() {
   return (
-    <motion.div className="fixed inset-0 z-[60] grid place-items-center bg-bg/90 px-6 text-center"
+    <motion.div className="scrim fixed inset-0 z-[60] grid place-items-center px-6 text-center"
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      <div className="flex max-w-sm flex-col items-center">
-        <Fox size={96} perk />
-        <h2 className="mt-5 font-display text-2xl font-semibold">Updating Swiftlist…</h2>
-        <p className="mt-2 text-muted">The fox is fetching the newest version and rebuilding. This usually takes a minute or two. The page reloads by itself when it's done.</p>
-        <div className="mt-6 h-1.5 w-56 overflow-hidden rounded-full bg-pink-soft">
-          <motion.div className="h-full w-1/3 rounded-full bg-gradient-to-r from-pink to-fox"
+      <div className="glass-heavy flex max-w-sm flex-col items-center rounded-[20px] px-7 py-8">
+        <Fox size={56} perk />
+        <h2 className="mt-4 font-display text-xl font-semibold">Updating Swiftlist…</h2>
+        <p className="mt-1.5 leading-relaxed text-muted">The fox is fetching the newest version and rebuilding. This usually takes a minute or two. The page reloads by itself when it's done.</p>
+        <div className="mt-6 h-1 w-56 overflow-hidden rounded-full bg-fill-active">
+          <motion.div className="h-full w-1/3 rounded-full bg-accent"
             animate={{ x: ["-100%", "300%"] }} transition={{ duration: 1.4, repeat: Infinity, ease: "easeInOut" }} />
         </div>
       </div>
     </motion.div>
   );
 }
+
+/** A quiet inset note inside a card. */
+const note = "mt-4 flex gap-2.5 rounded-ctl bg-well p-3.5 text-sm leading-relaxed text-muted shadow-[inset_0_0_0_1px_var(--border)]";
+const chip = "rounded-chip bg-fill-active px-1.5 py-0.5 font-mono text-xs text-ink";
 
 type BrowserInfo = { status: "off" | "ready" | "missing"; platform: string; appDir: string };
 
@@ -62,27 +66,27 @@ function BrowserCard() {
   if (!b) return null;
   const linuxCmd = `cd ${b.appDir} && sudo bash scripts/install-browser.sh`;
   return (
-    <section className="rounded-3xl border border-line bg-surface p-6 shadow-card">
-      <h2 className="font-display text-lg font-semibold">Store reader</h2>
+    <section className="card p-5">
+      <h2 className="text-[14px] font-semibold">Store reader</h2>
       <p className="mt-1 text-sm text-muted">
         Some stores turn away Swiftlist's quick check. Swiftlist then opens the link in a hidden browser to read the name, price and picture.
       </p>
       {b.status === "ready" ? (
-        <div className="mt-4 flex items-center gap-3 rounded-2xl bg-surface-2 p-4 text-sm">
-          <CheckCircle2 className="size-5 text-pink" /><span>The hidden browser is ready.</span>
+        <div className={`${note} items-center`}>
+          <CheckCircle2 className="size-4 shrink-0 text-ok" /><span>The hidden browser is ready.</span>
         </div>
       ) : b.status === "off" ? (
-        <p className="mt-4 flex gap-2 rounded-2xl bg-surface-2 p-4 text-sm text-muted">
-          <CircleAlert className="mt-0.5 size-4 shrink-0 text-fox" />Turned off with SWIFTLIST_BROWSER in .env.
+        <p className={note}>
+          <CircleAlert className="mt-0.5 size-4 shrink-0 text-faint" />Turned off with SWIFTLIST_BROWSER in .env.
         </p>
       ) : (
-        <div className="mt-4 rounded-2xl bg-surface-2 p-4 text-sm">
-          <p className="flex gap-2"><CircleAlert className="mt-0.5 size-4 shrink-0 text-fox" />
+        <div className="mt-4 rounded-ctl bg-well p-3.5 text-sm leading-relaxed text-muted shadow-[inset_0_0_0_1px_var(--border)]">
+          <p className="flex gap-2.5 text-ink"><CircleAlert className="mt-0.5 size-4 shrink-0 text-accent" />
             Not set up yet, so stores that block Swiftlist only get a name from their link.</p>
           {b.platform === "linux" ? (
             <>
               <p className="mt-3 text-muted">Run this once on the server, then press Try again on those items:</p>
-              <code className="mt-2 block overflow-x-auto whitespace-nowrap rounded-xl bg-surface px-3 py-2 text-xs">{linuxCmd}</code>
+              <code className="mt-2 block overflow-x-auto whitespace-nowrap rounded-chip bg-well px-2.5 py-1.5 font-mono text-xs text-ink shadow-[inset_0_0_0_1px_var(--border)]">{linuxCmd}</code>
             </>
           ) : (
             <p className="mt-3 text-muted">Install Google Chrome or Microsoft Edge on this computer and Swiftlist will use it.</p>
@@ -116,10 +120,10 @@ function SignupsCard() {
   const l = s.limits;
   const show = (n: number) => (n ? n.toLocaleString() : "no limit");
   return (
-    <section className="rounded-3xl border border-line bg-surface p-6 shadow-card">
+    <section className="card p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="font-display text-lg font-semibold">Sign-ups</h2>
+          <h2 className="text-[14px] font-semibold">Sign-ups</h2>
           <p className="mt-1 text-sm text-muted">
             {s.signupsOpen ? "Anyone who can open this Swiftlist can create an account." : "Closed. Only people who already have an account can sign in."}
           </p>
@@ -128,7 +132,7 @@ function SignupsCard() {
           {!busy && <UserPlus className="size-4" />} {s.signupsOpen ? "Close sign-ups" : "Open sign-ups"}
         </Button>
       </div>
-      <p className="mt-4 rounded-2xl bg-surface-2 p-4 text-sm text-muted">
+      <p className={note}>
         Each account can have {show(l.listsPerUser)} lists of up to {show(l.itemsPerList)} items, check {show(l.linkChecksPerDay)} links
         and run {show(l.importsPerDay)} imports a day. At most {show(l.signupsPerHour)} new accounts an hour
         {l.maxUsers ? `, and ${l.maxUsers.toLocaleString()} accounts in total` : ""}. You aren't limited. Change these with the LIMIT_ settings in .env.
@@ -213,21 +217,18 @@ export function AdminPage() {
   return (
     <AppShell>
       <PageFade>
-        <div className="mx-auto max-w-2xl space-y-6">
-          <div>
-            <p className="flex items-center gap-1.5 text-sm font-medium text-pink-strong"><Crown className="size-4" /> Admin</p>
-            <h1 className="mt-1 font-display text-3xl font-semibold">Your Swiftlist</h1>
-          </div>
+        <div className="mx-auto max-w-2xl space-y-3">
+          <div className="mb-6"><PageHead eyebrow={<><Crown className="size-3.5" /> Admin</>} title="Your Swiftlist" /></div>
 
-          <section className="rounded-3xl border border-line bg-surface p-6 shadow-card">
+          <section className="card p-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <h2 className="font-display text-lg font-semibold">Updates</h2>
+                <h2 className="text-[14px] font-semibold">Updates</h2>
                 <p className="mt-1 text-sm text-muted">
                   {info?.current.shortSha ? (
-                    <>Running version <code className="rounded bg-surface-2 px-1.5 py-0.5">{info.current.shortSha}</code>
+                    <>Running version <code className={chip}>{info.current.shortSha}</code>
                       {info.current.date && <> from {timeAgo(new Date(info.current.date).getTime())}</>}
-                      {info.current.branch && <> on <code className="rounded bg-surface-2 px-1.5 py-0.5">{info.current.branch}</code></>}</>
+                      {info.current.branch && <> on <code className={chip}>{info.current.branch}</code></>}</>
                   ) : info ? "Version unknown" : "Checking…"}
                 </p>
               </div>
@@ -236,40 +237,40 @@ export function AdminPage() {
               </Button>
             </div>
 
-            <div className="mt-5">
+            <div className="mt-4">
               {!info ? (
-                <div className="skeleton h-20 rounded-2xl" />
+                <div className="skeleton h-16 rounded-ctl" />
               ) : info.behind > 0 ? (
-                <div className="rounded-2xl border border-pink/40 bg-pink-soft/40 p-4">
-                  <div className="flex items-center gap-2 font-medium">
-                    <Sparkles className="size-5 text-pink" /> {info.behind} {info.behind === 1 ? "update is" : "updates are"} ready
+                <div className="rounded-ctl bg-well p-4 shadow-[inset_0_0_0_1px_var(--accent-line)]">
+                  <div className="flex items-center gap-2 font-semibold">
+                    <Sparkles className="size-4 text-accent" /> {info.behind} {info.behind === 1 ? "update is" : "updates are"} ready
                   </div>
-                  <ul className="mt-3 space-y-1.5 text-sm">
+                  <ul className="mt-3 space-y-1.5 text-sm text-muted">
                     {info.commits.map((c) => (
                       <li key={c.sha} className="flex gap-2">
-                        <GitCommitHorizontal className="mt-0.5 size-4 shrink-0 text-muted" />
+                        <GitCommitHorizontal className="mt-0.5 size-4 shrink-0 text-faint" />
                         <span>{c.subject}</span>
                       </li>
                     ))}
                   </ul>
                   {info.reason ? (
-                    <p className="mt-4 flex gap-2 text-sm text-fox"><CircleAlert className="mt-0.5 size-4 shrink-0" />{info.reason}</p>
+                    <p className="mt-4 flex gap-2 text-sm text-muted"><CircleAlert className="mt-0.5 size-4 shrink-0 text-accent" />{info.reason}</p>
                   ) : (
-                    <Button size="lg" className="mt-4" onClick={update} loading={updating}>
-                      {!updating && <Download className="size-5" />} Update Swiftlist
+                    <Button className="mt-4" onClick={update} loading={updating}>
+                      {!updating && <Download className="size-4" />} Update Swiftlist
                     </Button>
                   )}
                 </div>
               ) : upToDate ? (
-                <div className="flex items-center gap-3 rounded-2xl bg-surface-2 p-4 text-sm">
-                  <CheckCircle2 className="size-5 text-pink" />
+                <div className={`${note} !mt-0 items-center`}>
+                  <CheckCircle2 className="size-4 shrink-0 text-ok" />
                   <span>You're on the newest version. Last checked {timeAgo(info.checkedAt)}.</span>
                 </div>
               ) : (
-                <p className="flex gap-2 rounded-2xl bg-surface-2 p-4 text-sm text-muted"><CircleAlert className="mt-0.5 size-4 shrink-0 text-fox" />{info.reason}</p>
+                <p className={`${note} !mt-0`}><CircleAlert className="mt-0.5 size-4 shrink-0 text-accent" />{info.reason}</p>
               )}
               {info?.lastUpdate?.state === "failed" && (
-                <p className="mt-3 text-sm text-fox">The last update attempt failed and was rolled back: {info.lastUpdate.error}</p>
+                <p className="mt-3 text-sm text-bad">The last update attempt failed and was rolled back: {info.lastUpdate.error}</p>
               )}
             </div>
           </section>
@@ -278,36 +279,34 @@ export function AdminPage() {
 
           <SignupsCard />
 
-          <section className="rounded-3xl border border-line bg-surface p-6 shadow-card">
-            <h2 className="font-display text-lg font-semibold">People</h2>
+          <section className="card p-5">
+            <h2 className="text-[14px] font-semibold">People</h2>
             <p className="mt-1 text-sm text-muted">Everyone with an account on this Swiftlist.</p>
-            <ul className="mt-4 divide-y divide-line">
+            <ul className="-mx-2 mt-3 space-y-0.5">
               {(users ?? []).map((u) => (
-                <li key={u.id} className="flex items-center gap-3 py-3">
-                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-pink to-fox text-sm font-semibold text-white">
-                    {u.displayName.slice(0, 1).toUpperCase()}
-                  </span>
+                <li key={u.id} className="flex items-center gap-3 rounded-ctl px-2 py-2 transition-colors hover:bg-fill-hover">
+                  <Avatar name={u.displayName} size={34} />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 font-medium">
-                      {u.displayName}
-                      {u.isAdmin && <Pill className="bg-pink-soft text-pink-strong">Admin</Pill>}
-                      {u.disabled && <Pill className="bg-surface-2 text-muted">Turned off</Pill>}
+                    <div className="flex items-center gap-2 font-semibold">
+                      <span className="truncate">{u.displayName}</span>
+                      {u.isAdmin && <Pill tone="accent">Admin</Pill>}
+                      {u.disabled && <Pill>Turned off</Pill>}
                     </div>
-                    <div className="truncate text-sm text-muted">
+                    <div className="truncate text-sm text-faint">
                       {u.email} · {u.listCount} {u.listCount === 1 ? "list" : "lists"}, {u.itemCount} {u.itemCount === 1 ? "item" : "items"} · joined {timeAgo(u.createdAt)}
                     </div>
                   </div>
                   {!u.isAdmin && (
-                    <div className="flex shrink-0 gap-1">
-                      <button type="button" onClick={() => setDisabled(u, !u.disabled)} title={u.disabled ? "Turn on" : "Turn off"}
+                    <div className="flex shrink-0 gap-0.5">
+                      <IconButton onClick={() => setDisabled(u, !u.disabled)} title={u.disabled ? "Turn on" : "Turn off"}
                         aria-label={u.disabled ? `Turn on ${u.displayName}` : `Turn off ${u.displayName}`}
-                        className={`grid size-9 place-items-center rounded-full hover:bg-surface-2 ${u.disabled ? "text-pink" : "text-muted"}`}>
+                        className={u.disabled ? "!text-accent" : ""}>
                         <Power className="size-4" />
-                      </button>
-                      <button type="button" onClick={() => remove(u)} title="Delete account" aria-label={`Delete ${u.displayName}`}
-                        className="grid size-9 place-items-center rounded-full text-muted hover:bg-surface-2 hover:text-fox">
+                      </IconButton>
+                      <IconButton onClick={() => remove(u)} title="Delete account" aria-label={`Delete ${u.displayName}`}
+                        className="hover:!bg-bad-soft hover:!text-bad">
                         <Trash2 className="size-4" />
-                      </button>
+                      </IconButton>
                     </div>
                   )}
                 </li>

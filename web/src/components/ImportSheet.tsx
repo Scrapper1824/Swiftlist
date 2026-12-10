@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { api, ApiError, type Item } from "../lib/api";
 import { formatPrice } from "../lib/format";
-import { Fox } from "./Fox";
 import { Button, Field, Input, Sheet } from "./ui";
 
 type Found = {
@@ -97,18 +96,17 @@ export function ImportSheet({ listId, open, onClose, onImported }: {
       <AnimatePresence mode="wait" initial={false}>
         {!preview ? (
           <motion.div key="link" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
-            <div className="mb-5 flex items-center gap-3 rounded-2xl bg-pink-soft/60 p-3 text-sm">
-              <Fox size={40} />
-              <p>Paste a link to a public Amazon wish list. You'll pick which items to bring over. They become normal items you can edit, and nothing stays linked to Amazon.</p>
-            </div>
+            <p className="mb-4 leading-relaxed text-muted">
+              Paste a link to a public Amazon wish list. You'll pick which items to bring over. They become normal items you can edit, and nothing stays linked to Amazon.
+            </p>
             <form onSubmit={submitUrl} className="space-y-4">
               <Field label="Wish list link" hint="On Amazon: your list > Send list to others > Copy link">
                 <Input data-autofocus inputMode="url" placeholder="https://www.amazon.com/hz/wishlist/ls/…" value={url}
                   onChange={(e) => setUrl(e.target.value)} maxLength={2000} />
               </Field>
               {error && (
-                <div className="flex gap-2.5 rounded-2xl border border-fox/30 bg-fox-soft/50 p-3 text-sm" role="alert">
-                  <TriangleAlert className="mt-0.5 size-4 shrink-0 text-fox" />
+                <div className="card flex gap-2.5 p-3 text-sm" role="alert">
+                  <TriangleAlert className="mt-0.5 size-4 shrink-0 text-bad" />
                   <div>
                     <p>{error.message}</p>
                     {error.blocked && (
@@ -142,30 +140,30 @@ export function ImportSheet({ listId, open, onClose, onImported }: {
               </Button>
             </div>
             {preview.partial && (
-              <p className="mt-2 flex gap-2 rounded-xl bg-fox-soft/50 p-2.5 text-sm">
-                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-fox" />
+              <p className="card mt-2 flex gap-2 p-2.5 text-sm text-muted">
+                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-accent" />
                 Amazon stopped answering part-way, so this might not be the whole list. You can import these and run the import again later; items already on your list are skipped by default.
               </p>
             )}
-            <ul className="-mx-1 mt-3 max-h-[52dvh] space-y-1.5 overflow-y-auto px-1 py-1">
+            <ul className="card mt-3 max-h-[52dvh] space-y-0.5 overflow-y-auto p-1">
               {preview.items.map((i) => {
                 const on = picked.has(i.key);
                 return (
                   <li key={i.key}>
                     <button type="button" onClick={() => toggle(i.key)} aria-pressed={on}
-                      className={`flex w-full items-center gap-3 rounded-2xl border p-2 pr-3 text-left transition ${on ? "border-pink/50 bg-pink-soft/30" : "border-line hover:bg-surface-2"}`}>
-                      <span className={`grid size-5 shrink-0 place-items-center rounded-md border transition ${on ? "border-pink bg-pink text-white" : "border-line bg-surface"}`}>
+                      className={`flex w-full items-center gap-3 rounded-ctl p-2 pr-3 text-left transition-colors ${on ? "bg-fill-active" : "hover:bg-fill-hover"}`}>
+                      <span className={`grid size-[18px] shrink-0 place-items-center rounded-[5px] transition-colors ${on ? "bg-accent text-white" : "bg-well shadow-[inset_0_0_0_1px_var(--border-strong)]"}`}>
                         {on && <Check className="size-3.5" strokeWidth={3} />}
                       </span>
-                      <span className="size-14 shrink-0 overflow-hidden rounded-xl bg-white">
+                      <span className="photo size-12 shrink-0 overflow-hidden rounded-ctl">
                         {i.imageUrl && <img src={i.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-full object-contain p-1" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="line-clamp-2 text-sm font-medium leading-snug">{i.title}</span>
-                        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
+                        <span className="line-clamp-2 text-[13px] font-semibold leading-snug">{i.title}</span>
+                        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-faint">
                           {formatPrice(i.priceCents, i.currency) ?? "No price"}
                           {i.quantity > 1 && <span>· wants {i.quantity}</span>}
-                          {i.alreadyOnList && <span className="text-pink-strong">· Already on this list</span>}
+                          {i.alreadyOnList && <span className="text-accent-hi">· Already on this list</span>}
                         </span>
                       </span>
                     </button>
@@ -174,8 +172,8 @@ export function ImportSheet({ listId, open, onClose, onImported }: {
               })}
             </ul>
             {hasNotes && (
-              <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm">
-                <input type="checkbox" className="size-4 accent-[var(--pink)]" checked={keepNotes} onChange={(e) => setKeepNotes(e.target.checked)} />
+              <label className="mt-3 flex cursor-pointer items-center gap-2.5 text-sm text-muted">
+                <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={keepNotes} onChange={(e) => setKeepNotes(e.target.checked)} />
                 Keep the comments from Amazon as item notes
               </label>
             )}

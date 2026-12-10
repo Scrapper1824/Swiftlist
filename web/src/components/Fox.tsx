@@ -3,7 +3,7 @@ import { useId } from "react";
 
 const CREAM = "#fff8f5";
 const INK = "#1f1720";
-const LINE = "#3b1d2e";
+const LINE = "#2a1408";
 
 const HEAD = "M32 14 C41 14 48 18 51 24 C54 29 56 33 57 36 C50 40 42 47 32 58 C22 47 14 40 7 36 C8 33 10 29 13 24 C16 18 23 14 32 14 Z";
 const CHEEKS =
@@ -37,8 +37,8 @@ export function Fox({ size = 40, perk = false, className = "" }: { size?: number
     <svg width={size} height={size} viewBox="-2 -2 68 68" className={className} aria-hidden="true">
       <defs>
         <linearGradient id={`fox-${id}`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#f472b6" />
-          <stop offset="1" stopColor="#f97316" />
+          <stop offset="0" stopColor="#ff8a4a" />
+          <stop offset="1" stopColor="#ff5c1a" />
         </linearGradient>
         <radialGradient id={`iris-${id}`} cx=".5" cy=".35" r=".7">
           <stop offset="0" stopColor="#fbbf24" />
@@ -99,13 +99,11 @@ export function Fox({ size = 40, perk = false, className = "" }: { size?: number
   );
 }
 
-export function Wordmark({ size = 32 }: { size?: number }) {
+export function Wordmark({ size = 26 }: { size?: number }) {
   return (
-    <span className="inline-flex items-center gap-2">
+    <span className="inline-flex items-center gap-2.5">
       <Fox size={size} />
-      <span className="font-display text-xl font-semibold tracking-tight">
-        Swift<span className="text-pink">list</span>
-      </span>
+      <span className="font-display text-lg font-semibold tracking-tight">Swiftlist</span>
     </span>
   );
 }

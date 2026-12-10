@@ -29,7 +29,8 @@ const indexHtml = path.join(webDir, "index.html");
 const hasWeb = fs.existsSync(indexHtml);
 const inlineScriptHashes = hasWeb
   ? [...fs.readFileSync(indexHtml, "utf8").matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)]
-      .map((m) => `'sha256-${crypto.createHash("sha256").update(m[1]).digest("base64")}'`)
+      // Browsers hash the script with line endings normalised to \n; a Windows checkout has \r\n.
+      .map((m) => `'sha256-${crypto.createHash("sha256").update(m[1].replace(/\r\n?/g, "\n")).digest("base64")}'`)
   : [];
 
 const csp = [

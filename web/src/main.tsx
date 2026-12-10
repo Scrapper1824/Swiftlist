@@ -23,7 +23,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   const loc = useLocation();
   if (loading) {
-    return <div className="grid min-h-dvh place-items-center bg-blush"><Fox size={64} perk /></div>;
+    return <div className="grid min-h-dvh place-items-center bg-canvas"><Fox size={48} perk /></div>;
   }
   if (!user) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname)}`} replace />;
   return <>{children}</>;
@@ -49,7 +49,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
         </SetupGate>
-        <Toaster position="bottom-center" toastOptions={{ className: "!rounded-2xl !border-line !bg-surface !text-ink !shadow-lift" }} />
+        <Toaster position="bottom-center" gap={8} toastOptions={{ className: "sl-toast" }} />
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>,

@@ -1,11 +1,12 @@
-export type Theme = "light" | "dark" | "system";
+/** Dark is the default look; light is the same design system inverted. */
+export type Theme = "light" | "dark";
 
 export function getTheme(): Theme {
-  try { return (localStorage.getItem("theme") as Theme) ?? "system"; } catch { return "system"; }
+  try { return localStorage.getItem("theme") === "light" ? "light" : "dark"; } catch { return "dark"; }
 }
 
 export function setTheme(t: Theme) {
-  try { t === "system" ? localStorage.removeItem("theme") : localStorage.setItem("theme", t); } catch { /* ignore */ }
-  if (t === "system") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = t;
+  try { t === "light" ? localStorage.setItem("theme", "light") : localStorage.removeItem("theme"); } catch { /* ignore */ }
+  if (t === "light") document.documentElement.dataset.theme = "light";
+  else delete document.documentElement.dataset.theme;
 }

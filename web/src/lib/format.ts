@@ -27,7 +27,7 @@ export const hostOf = (url: string | null) => {
 };
 
 export const PRIORITIES = {
-  1: { label: "Must have", short: "Must", className: "bg-pink text-white" },
-  2: { label: "Would love", short: "Love", className: "bg-pink-soft text-pink-strong" },
-  3: { label: "Nice to have", short: "Nice", className: "bg-surface-2 text-muted" },
+  1: { label: "Must have", short: "Must", key: true },
+  2: { label: "Would love", short: "Love", key: false },
+  3: { label: "Nice to have", short: "Nice", key: false },
 } as const;

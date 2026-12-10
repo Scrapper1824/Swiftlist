@@ -2,8 +2,7 @@ import { Check, Copy, Eye, Gift, Link2Off, Share2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, type Share } from "../lib/api";
-import { Fox } from "./Fox";
-import { Button, Sheet } from "./ui";
+import { Button, Pill, Sheet } from "./ui";
 
 const ROLES = {
   claimer: { icon: Gift, title: "Family link", body: "They see your list live and can secretly mark what they're buying. You won't see who got what." },
@@ -61,22 +60,21 @@ export function ShareSheet({ listId, listTitle, open, onClose }: { listId: strin
 
   return (
     <Sheet open={open} onClose={onClose} title="Share this list">
-      <div className="mb-5 flex items-center gap-3 rounded-2xl bg-pink-soft/60 p-3 text-sm">
-        <Fox size={40} />
-        <p>Anyone with a link can open <b>{listTitle}</b>. New items show up for them instantly.</p>
-      </div>
-      <div className="space-y-3">
+      <p className="mb-4 leading-relaxed text-muted">
+        Anyone with a link can open <b className="font-semibold text-ink">{listTitle}</b>. New items show up for them instantly.
+      </p>
+      <div className="space-y-2.5">
         {(["claimer", "viewer"] as const).map((role) => {
           const s = shares?.find((x) => x.role === role);
           const R = ROLES[role];
           return (
-            <div key={role} className={`rounded-2xl border p-4 transition ${s ? "border-pink/40 bg-surface" : "border-line"}`}>
+            <div key={role} className="card p-4">
               <div className="flex items-start gap-3">
-                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-pink-soft text-pink-strong"><R.icon className="size-5" /></span>
+                <span className={`grid size-9 shrink-0 place-items-center rounded-ctl shadow-[inset_0_0_0_1px_var(--border)] ${s ? "bg-accent-soft text-accent" : "bg-fill-hover text-muted"}`}><R.icon className="size-4" /></span>
                 <div className="min-w-0 flex-1">
-                  <div className="font-medium">{R.title}{role === "claimer" && <span className="ml-2 text-xs font-normal text-pink-strong">Recommended</span>}</div>
+                  <div className="flex items-center gap-2 font-semibold">{R.title}{role === "claimer" && <Pill tone="accent">Recommended</Pill>}</div>
                   <p className="mt-0.5 text-sm text-muted">{R.body}</p>
-                  {s && <code className="mt-2 block truncate rounded-lg bg-surface-2 px-2 py-1 text-xs text-muted">{s.url}</code>}
+                  {s && <code className="mt-2.5 block truncate rounded-chip bg-well px-2 py-1 font-mono text-xs text-muted shadow-[inset_0_0_0_1px_var(--border)]">{s.url}</code>}
                 </div>
               </div>
               <div className="mt-3 flex gap-2">
@@ -85,7 +83,7 @@ export function ShareSheet({ listId, listTitle, open, onClose }: { listId: strin
                     <Button size="sm" onClick={() => copy(s)} className="flex-1">
                       {copied === s.id ? <Check className="size-4" /> : <Copy className="size-4" />} {copied === s.id ? "Copied" : "Copy link"}
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => revoke(s)} loading={busy === s.id}><Link2Off className="size-4" /> Turn off</Button>
+                    <Button size="sm" variant="danger" onClick={() => revoke(s)} loading={busy === s.id}><Link2Off className="size-4" /> Turn off</Button>
                   </>
                 ) : (
                   <Button size="sm" variant={role === "claimer" ? "primary" : "secondary"} className="flex-1" onClick={() => create(role)}
