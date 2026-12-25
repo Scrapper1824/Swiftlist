@@ -177,6 +177,17 @@ async function openPage(url: string, jsonPath?: string | null): Promise<BrowserP
         { timeout: 12_000, polling: 300 },
       )
       .catch(() => {});
+    // Many stores fill the price in a moment after the rest of the page.
+    await page
+      .waitForFunction(
+        () =>
+          !!document.querySelector('meta[property$="price:amount"], [itemprop="price"]') ||
+          [...document.querySelectorAll('script[type="application/ld+json"]')].some((s) => /"(price|lowPrice)"\s*:/.test(s.textContent ?? "")) ||
+          [...document.querySelectorAll('[class*="price" i], [data-testid*="price" i]')].some((e) => /[$€£¥₹]\s*\d|\d\s*(€|kr|zł)/.test(e.textContent ?? "")),
+        undefined,
+        { timeout: 5_000, polling: 300 },
+      )
+      .catch(() => {});
     let productJson: unknown = null;
     if (jsonPath) {
       productJson = await page

@@ -116,6 +116,14 @@ const migrations: string[] = [
   DELETE FROM price_history WHERE item_id IN (SELECT id FROM items WHERE url LIKE '%amazon.%' OR url LIKE '%amzn.%');
   UPDATE items SET list_price_cents = NULL WHERE list_price_manual = 0 AND (url LIKE '%amazon.%' OR url LIKE '%amzn.%');
   `,
+  // v6: before v1.5.1 a page's reading time ("1 minute") could be saved as a price of $1. Those are
+  // whole amounts up to 60 with no currency, on prices nobody typed in. The price check at start reads them again.
+  `
+  DELETE FROM price_history WHERE item_id IN (
+    SELECT id FROM items WHERE url IS NOT NULL AND price_manual = 0 AND currency IS NULL AND price_cents % 100 = 0 AND price_cents <= 6000);
+  UPDATE items SET price_cents = NULL, list_price_cents = CASE WHEN list_price_manual = 1 THEN list_price_cents ELSE NULL END
+    WHERE url IS NOT NULL AND price_manual = 0 AND currency IS NULL AND price_cents % 100 = 0 AND price_cents <= 6000;
+  `,
 ];
 
 export const userCount = () => (db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n;
