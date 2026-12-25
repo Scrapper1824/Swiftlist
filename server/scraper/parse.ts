@@ -337,7 +337,7 @@ export function parseProduct(html: string, pageUrl: string): ProductMeta {
       : null,
     microdataPrice($, scan, host),
     ...(wholePage
-      ? [wooVariationPrice($, pageUrl), visiblePrice($, scan, host), trackingPrice($), embeddedPrice($, title, host)]
+      ? [wooVariationPrice($, pageUrl), visiblePrice($, scan, host), trackingPrice($), embeddedPrice($, [title, $("h1").first().text()], pageUrl)]
       : []),
   ];
   const found = adapter.priceCents

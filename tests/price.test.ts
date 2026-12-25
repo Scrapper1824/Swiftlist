@@ -145,3 +145,27 @@ describe("data inside scripts", () => {
     expect(read(data(834)).priceCents).toBeNull();
   });
 });
+
+describe("TikTok Shop (page data as served in December 2026)", () => {
+  // The tags and the page data give the product different names, and no element is marked as a price.
+  const page = (price: object) => `<html><head>
+    <meta property="og:title" content="Ezzomy Touchless Automatic Dustpan Vacuum Cleaner - TikTok Shop">
+    <script id="__MODERN_ROUTER_DATA__" type="application/json">${JSON.stringify({ loaderData: { page: { page_config: { components_map: [
+      { component_data: { products: [{ product_id: "1729386090154136234", title: "Wyze Cordless Vacuum S", price: { real_price: "$181.99", currency: "USD" } }] } },
+      { component_data: { product_info: { product_id: "1732417640570327323", title: "Ezzomy Touchless Vacuum Dustpan, 26000Pa Suction", price,
+        skus: [{ sku_id: "1", price: { sale_price_decimal: "189.99", currency_name: "USD" } }], logistic: { shipping_fee: { price_str: "$5.99" } } } } },
+    ] } } } })}</script></head><body><h1><span>HOLIDAY HAUL</span>Ezzomy Touchless Vacuum Dustpan</h1><div class="flex"><span>$</span><span>183</span><span>.99</span></div></body></html>`;
+  const single = { is_interval_price: false, real_price: "$183.99", currency: "USD", currency_symbol: "$", min_sku_price: "183.99", min_sku_original_price: "199.99" };
+
+  it.each(["https://shop.tiktok.com/us/pdp/1732417640570327323", "https://shop.tiktok.com/us/pdp/ezzomy-touchless-vacuum/1732417640570327323?source=product_detail", "https://www.tiktok.com/view/product/1732417640570327323"])(
+    "finds the product by the number in %s", (url) => expect(parseProduct(page(single), url)).toMatchObject({ priceCents: 18399, currency: "USD" }));
+
+  it("uses the lowest price of a range", () => {
+    const range = { is_interval_price: true, real_price: "$92.99 - 139.99", currency: "USD", min_sku_price: "92.99", max_sku_price: "139.99" };
+    expect(parseProduct(page(range), "https://shop.tiktok.com/us/pdp/1732417640570327323").priceCents).toBe(9299);
+  });
+
+  it("never uses a suggested product's price", () => {
+    expect(parseProduct(page({}), "https://shop.tiktok.com/us/pdp/1732417640570327323").priceCents).toBeNull();
+  });
+});

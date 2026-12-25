@@ -252,8 +252,8 @@ export function trackingPrice($: $): PriceReading | null {
   return null;
 }
 
-const SELL_KEYS = ["salePrice", "sale_price", "currentPrice", "current_price", "finalPrice", "final_price", "offerPrice", "sellingPrice", "price"];
-const VALUE_KEYS = ["value", "amount", "current", "sale", "final", "price", "formatted", "formattedPrice"];
+const SELL_KEYS = ["salePrice", "sale_price", "currentPrice", "current_price", "finalPrice", "final_price", "offerPrice", "sellingPrice", "real_price", "price"];
+const VALUE_KEYS = ["real_price", "min_sku_price", "value", "amount", "current", "sale", "final", "price", "formatted", "formattedPrice"];
 
 /** An amount that is certainly in whole currency units: "8.34", 8.34 or "$8". A bare 834 could be cents. */
 function sureAmount(v: unknown, host: string, depth = 0): { cents: number; currency: string | null } | null {
@@ -274,9 +274,22 @@ function sureAmount(v: unknown, host: string, depth = 0): { cents: number; curre
   return null;
 }
 
-/** Shops built as web apps ship the page's data as JSON. Only an entry with this product's name counts. */
-export function embeddedPrice($: $, title: string | null, host: string): PriceReading | null {
-  if (!title) return null;
+const ID_KEYS = ["product_id", "productId", "id", "sku", "itemId", "item_id"];
+
+/** The parts of a link that can be a product number: long, and with digits in them. */
+function idsInLink(pageUrl: string): Set<string> {
+  const u = new URL(pageUrl);
+  return new Set([...u.pathname.split("/"), ...u.searchParams.values()].filter((p) => p.length >= 6 && /^[\w-]*\d[\w-]*$/.test(p)));
+}
+
+/**
+ * Shops built as web apps (TikTok Shop, for one) ship the page's data as JSON. Only this product's
+ * entry counts: the one with the product number from the link, or else the one with its name.
+ */
+export function embeddedPrice($: $, names: (string | null | undefined)[], pageUrl: string): PriceReading | null {
+  const host = new URL(pageUrl).hostname;
+  const ids = idsInLink(pageUrl);
+  let byName: PriceReading | null = null;
   for (const el of $('script[type="application/json"], script#__NEXT_DATA__').toArray()) {
     const text = $(el).text();
     if (text.length > 3_000_000 || !/price/i.test(text)) continue;
@@ -292,16 +305,21 @@ export function embeddedPrice($: $, title: string | null, host: string): PriceRe
       if (!node || typeof node !== "object") continue;
       if (!Array.isArray(node)) {
         const o = node as Json;
+        const sameId = ids.size > 0 && ID_KEYS.some((k) => (typeof o[k] === "string" || typeof o[k] === "number") && ids.has(String(o[k])));
         const name = [o.name, o.title, o.productName, o.displayName].find((n) => typeof n === "string") as string | undefined;
-        if (name && sameName(name, title)) {
+        if (sameId || (!byName && name && names.some((n) => sameName(name, n)))) {
           for (const k of SELL_KEYS) {
             const hit = sureAmount(o[k], host);
-            if (hit?.cents) return { ...hit, listCents: null, weight: 4 };
+            if (!hit?.cents) continue;
+            const reading = { ...hit, listCents: null, weight: 4 };
+            if (sameId) return reading;
+            byName = reading;
+            break;
           }
         }
       }
       for (const v of Object.values(node)) if (v && typeof v === "object") todo.push(v);
     }
   }
-  return null;
+  return byName;
 }

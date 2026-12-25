@@ -183,6 +183,7 @@ async function openPage(url: string, jsonPath?: string | null): Promise<BrowserP
         () =>
           !!document.querySelector('meta[property$="price:amount"], [itemprop="price"]') ||
           [...document.querySelectorAll('script[type="application/ld+json"]')].some((s) => /"(price|lowPrice)"\s*:/.test(s.textContent ?? "")) ||
+          [...document.querySelectorAll('script[type="application/json"]')].some((s) => /"(price|real_price)"\s*:/.test(s.textContent ?? "")) ||
           [...document.querySelectorAll('[class*="price" i], [data-testid*="price" i]')].some((e) => /[$€£¥₹]\s*\d|\d\s*(€|kr|zł)/.test(e.textContent ?? "")),
         undefined,
         { timeout: 5_000, polling: 300 },
