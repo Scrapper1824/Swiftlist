@@ -1,5 +1,11 @@
 import * as cheerio from "cheerio";
 import type { AnyNode } from "domhandler";
+import { currencyFromText, currencyOnSite, findMoney, parsePrice } from "./money.js";
+import {
+  embeddedPrice, microdataPrice, pickPrice, sameName, scanPage, trackingPrice, visiblePrice, wooVariationPrice, type PriceReading,
+} from "./price.js";
+
+export { currencyFromText, parsePrice };
 
 export type ProductMeta = {
   title: string | null;
@@ -11,46 +17,12 @@ export type ProductMeta = {
   storeName: string | null;
 };
 
-const SYMBOLS: [RegExp, string][] = [
-  [/C\$|CA\$/, "CAD"], [/A\$|AU\$/, "AUD"], [/NZ\$/, "NZD"], [/US\$|\$/, "USD"],
-  [/€/, "EUR"], [/£/, "GBP"], [/¥|￥/, "JPY"], [/₹/, "INR"], [/₩/, "KRW"], [/R\$/, "BRL"],
-];
-
-/** Parses "1,299.99", "1.299,99 €", "$12", 49.5 into integer cents. */
-export function parsePrice(input: unknown): number | null {
-  if (typeof input === "number") return Number.isFinite(input) && input >= 0 ? Math.round(input * 100) : null;
-  if (typeof input !== "string") return null;
-  const m = input.replace(/\s/g, "").match(/\d[\d.,]*/);
-  if (!m) return null;
-  let s = m[0].replace(/[.,]$/, "");
-  const lastDot = s.lastIndexOf(".");
-  const lastComma = s.lastIndexOf(",");
-  if (lastDot !== -1 && lastComma !== -1) {
-    const dec = lastDot > lastComma ? "." : ",";
-    const thou = dec === "." ? "," : ".";
-    s = s.split(thou).join("").replace(dec, ".");
-  } else if (lastComma !== -1) {
-    const tail = s.length - lastComma - 1;
-    s = tail === 3 || s.split(",").length > 2 ? s.replace(/,/g, "") : s.replace(",", ".");
-  } else if (s.split(".").length > 2) {
-    s = s.replace(/\./g, "");
-  }
-  const n = Number(s);
-  return Number.isFinite(n) ? Math.round(n * 100) : null;
-}
-
-export function currencyFromText(text: string | null | undefined): string | null {
-  if (!text) return null;
-  const code = text.match(/\b(USD|EUR|GBP|CAD|AUD|NZD|JPY|INR|KRW|BRL|CHF|SEK|NOK|DKK|MXN|PLN)\b/i);
-  if (code) return code[1].toUpperCase();
-  for (const [re, cur] of SYMBOLS) if (re.test(text)) return cur;
-  return null;
-}
-
 type Json = Record<string, unknown>;
 const asArray = <T>(v: T | T[] | undefined | null): T[] => (v == null ? [] : Array.isArray(v) ? v : [v]);
 const isType = (node: Json, type: string) =>
-  asArray(node["@type"] as string | string[]).some((t) => String(t).toLowerCase() === type.toLowerCase());
+  asArray(node["@type"] as string | string[]).some((t) => String(t).toLowerCase().replace(/^.*[/:]/, "") === type.toLowerCase());
+
+const PRODUCT_TYPES = ["Product", "ProductGroup", "IndividualProduct", "ProductModel", "Vehicle", "Car", "Book", "VideoGame", "SoftwareApplication"];
 
 function findProducts(node: unknown, out: Json[] = []): Json[] {
   if (!node || typeof node !== "object") return out;
@@ -59,7 +31,7 @@ function findProducts(node: unknown, out: Json[] = []): Json[] {
     return out;
   }
   const obj = node as Json;
-  if (isType(obj, "Product") || isType(obj, "ProductGroup")) out.push(obj);
+  if (PRODUCT_TYPES.some((t) => isType(obj, t))) out.push(obj);
   for (const key of ["@graph", "mainEntity", "itemListElement", "item"]) if (obj[key]) findProducts(obj[key], out);
   return out;
 }
@@ -90,59 +62,93 @@ function listPriceFrom(o: Json): number | null {
   return null;
 }
 
-function offerPrice(offers: unknown): { cents: number | null; listCents: number | null; currency: string | null } {
-  for (const offer of asArray(offers as Json | Json[])) {
-    if (!offer || typeof offer !== "object") continue;
-    const o = offer as Json;
-    // The selling price, never the struck-through one, even when a store lists that first.
-    const spec = asArray(o.priceSpecification as Json | Json[])
-      .find((x) => x && typeof x === "object" && !LIST_PRICE_TYPES.test(String(x.priceType ?? "")));
-    const raw = o.price ?? o.lowPrice ?? spec?.price;
-    const cents = parsePrice(raw);
-    if (cents != null) {
-      const cur = (o.priceCurrency ?? spec?.priceCurrency) as string | undefined;
-      return { cents, listCents: listPriceFrom(o), currency: cur ? String(cur).toUpperCase() : null };
-    }
-    if (o.offers) {
-      const nested = offerPrice(o.offers);
-      if (nested.cents != null) return nested;
-    }
+type Offer = { cents: number | null; listCents: number | null; currency: string | null };
+const NO_OFFER: Offer = { cents: null, listCents: null, currency: null };
+
+/** The query of a link, to tell which size or colour an offer is for. */
+const queryOf = (u: unknown, base: string): string => {
+  try {
+    return typeof u === "string" ? new URL(u, base).search : "";
+  } catch {
+    return "";
   }
-  return { cents: null, listCents: null, currency: null };
+};
+
+function oneOffer(o: Json, pageUrl: string): Offer {
+  // The selling price: never the struck-through one, a members' price or a price per 100 ml.
+  const specs = asArray(o.priceSpecification as Json | Json[])
+    .filter((x) => x && typeof x === "object" && !LIST_PRICE_TYPES.test(String(x.priceType ?? "")) && !x.validForMemberTier);
+  const spec = specs.find((x) => !x.referenceQuantity) ?? specs[0];
+  // Some stores leave a 0 in one field and the real price in the next.
+  const cents = [o.price, o.lowPrice, spec?.price, spec?.minPrice].map(parsePrice).find((c) => c) ?? null;
+  if (cents != null) {
+    const cur = (o.priceCurrency ?? spec?.priceCurrency) as string | undefined;
+    return { cents, listCents: listPriceFrom(o), currency: cur ? String(cur).toUpperCase() : null };
+  }
+  return o.offers ? offerPrice(o.offers, pageUrl) : NO_OFFER;
 }
 
-function fromJsonLd($: cheerio.CheerioAPI): Partial<ProductMeta> {
-  const result: Partial<ProductMeta> = {};
-  $('script[type="application/ld+json"]').each((_, el) => {
-    if (result.title && result.priceCents != null) return;
-    let data: unknown;
+/** With several offers: the one the link points at, then the first in stock, then the first. */
+function offerPrice(offers: unknown, pageUrl: string): Offer {
+  const all = asArray(offers as Json | Json[])
+    .filter((o) => o && typeof o === "object")
+    .map((o) => ({ o, offer: oneOffer(o, pageUrl) }))
+    .filter((x) => x.offer.cents != null);
+  const query = new URL(pageUrl).search;
+  const hit =
+    (query && all.find((x) => queryOf(x.o.url, pageUrl) === query)) ||
+    all.find((x) => /InStock$/i.test(String(x.o.availability ?? ""))) ||
+    all[0];
+  return hit ? hit.offer : NO_OFFER;
+}
+
+/** JSON.parse, forgiving the mistakes stores make: raw line breaks in text, trailing commas, comments. */
+function looseJson(raw: string): unknown {
+  const text = raw.trim().replace(/^\s*(<!--|\/\*\s*<!\[CDATA\[\s*\*\/|\/\/\s*<!\[CDATA\[|<!\[CDATA\[)|(-->|\/\*\s*\]\]>\s*\*\/|\/\/\s*\]\]>|\]\]>)\s*$/g, "").trim();
+  for (const t of [text, text.replace(/[\u0000-\u001f]+/g, " ").replace(/,\s*([}\]])/g, "$1").replace(/;\s*$/, "")]) {
     try {
-      data = JSON.parse($(el).text().trim().replace(/^\s*<!--|-->\s*$/g, ""));
+      return JSON.parse(t);
     } catch {
-      return;
+      /* try the repaired text */
     }
-    for (const p of findProducts(data)) {
-      result.title ??= typeof p.name === "string" ? p.name : undefined;
-      result.imageUrl ??= imageFrom(p.image) ?? undefined;
-      let { cents, listCents, currency } = offerPrice(p.offers);
-      if (cents == null && p.hasVariant) {
-        for (const v of asArray(p.hasVariant as Json[])) {
-          ({ cents, listCents, currency } = offerPrice(v.offers));
-          if (cents != null) break;
-        }
-      }
-      if (cents != null && result.priceCents == null) {
-        result.priceCents = cents;
-        result.listPriceCents = listCents;
-        result.currency = currency;
-      }
-      const brand = p.brand as Json | string | undefined;
-      if (!result.storeName && brand && typeof brand === "object" && typeof brand.name === "string") {
-        // Brand is a weak store-name hint; real site_name wins later.
-        (result as Json)._brand = brand.name;
-      }
+  }
+  return null;
+}
+
+/** Reads the page's own product from its JSON-LD, not the related products some stores list with it. */
+function fromJsonLd($: cheerio.CheerioAPI, pageUrl: string): Partial<ProductMeta> {
+  const products = $('script[type="application/ld+json"]').toArray().flatMap((el) => findProducts(looseJson($(el).text())));
+  if (!products.length) return {};
+  const names = [$("h1").first().text(), meta($, "og:title"), $("title").text()];
+  const path = new URL(pageUrl).pathname.replace(/\/$/, "");
+  const samePath = (u: unknown) => {
+    try {
+      return typeof u === "string" && path !== "" && new URL(u, pageUrl).pathname.replace(/\/$/, "") === path;
+    } catch {
+      return false;
     }
-  });
+  };
+  const isThis = (p: Json) =>
+    samePath(p.url) || samePath(p["@id"]) || names.some((n) => sameName(typeof p.name === "string" ? p.name : null, n));
+  const own = products.filter(isThis);
+  // When nothing says which product the page is about, the first one is.
+  const pool = own.length ? own : products;
+  const result: Partial<ProductMeta> = {};
+  for (const p of pool) {
+    result.title ??= typeof p.name === "string" ? p.name : undefined;
+    result.imageUrl ??= imageFrom(p.image) ?? undefined;
+    if (result.priceCents != null) continue;
+    let offer = offerPrice(p.offers, pageUrl);
+    if (offer.cents == null && p.hasVariant) {
+      offer = offerPrice(asArray(p.hasVariant as Json[]).flatMap((v) =>
+        asArray(v?.offers as Json | Json[]).map((o) => (o && typeof o === "object" ? { url: v.url, ...o } : o))), pageUrl);
+    }
+    if (offer.cents != null) {
+      result.priceCents = offer.cents;
+      result.listPriceCents = offer.listCents;
+      result.currency = offer.currency;
+    }
+  }
   return result;
 }
 
@@ -286,43 +292,72 @@ function shopifyThemeListPrice($: cheerio.CheerioAPI): number | null {
   return parsePrice(box.find("s .price-item--regular, s.price-item--regular, .price__sale s").first().text());
 }
 
+/**
+ * "Price: $8.34" from the two label/data pairs in Twitter cards. The label matters: many sites use
+ * the same tags for "Est. reading time: 1 minute", which once showed up as a price of $1.
+ */
+function twitterPrice($: cheerio.CheerioAPI): string | null {
+  for (const n of [1, 2]) {
+    const data = meta($, `twitter:data${n}`);
+    if (!data) continue;
+    const label = meta($, `twitter:label${n}`);
+    if (label ? /price|preis|prix|precio|prezzo|prijs/i.test(label) && /\d/.test(data) : findMoney(data).length) return data;
+  }
+  return null;
+}
+
 /** Extracts product title, price, image and store from a page's HTML. */
 export function parseProduct(html: string, pageUrl: string): ProductMeta {
   const $ = cheerio.load(html);
   const host = new URL(pageUrl).hostname.toLowerCase();
   const adapter = fromAdapters($, host);
-  const ld = fromJsonLd($);
+  const ld = fromJsonLd($, pageUrl);
+  const title =
+    clean(adapter.title) ?? clean(ld.title) ??
+    clean(meta($, "og:title", "twitter:title")) ?? clean($("h1").first().text()) ?? clean($("title").text());
 
-  const metaPrice = meta($, "product:price:amount", "og:price:amount", "twitter:data1", "price");
-  const itempropPrice = $('[itemprop="price"]').first();
-  const itempropRaw = itempropPrice.attr("content") ?? itempropPrice.text();
-
+  const metaPrice =
+    meta($, "product:price:amount", "og:price:amount") ?? twitterPrice($) ?? ($('meta[name="price"]').attr("content") || null);
   // Facebook-style catalogs put the regular price in product:price and the deal in product:sale_price.
   const metaSale = parsePrice(meta($, "product:sale_price:amount", "og:sale_price:amount"));
   const metaRegular = parsePrice(metaPrice);
   const metaOnSale = metaSale != null && metaSale > 0 && metaRegular != null && metaRegular > metaSale;
+  const metaCents = metaOnSale ? metaSale : metaRegular;
 
-  let priceCents =
-    adapter.priceCents ?? ld.priceCents ?? (metaOnSale ? metaSale : metaRegular) ?? parsePrice(itempropRaw) ?? null;
-  let currency =
-    adapter.currency ?? ld.currency ??
-    meta($, "product:price:currency", "og:price:currency", "priceCurrency") ??
-    $('[itemprop="priceCurrency"]').first().attr("content") ??
-    currencyFromText(metaPrice ?? itempropRaw) ?? null;
-  if (priceCents === 0) priceCents = null;
-  if (priceCents == null) currency = null;
+  // Amazon pages are full of other products' prices, so only its buy box and tags are read there.
+  const wholePage = !/(^|\.)amazon\./.test(host);
+  const scan = scanPage($);
+  const readings: (PriceReading | null)[] = [
+    ld.priceCents ? { cents: ld.priceCents, listCents: ld.listPriceCents ?? null, currency: ld.currency ?? null, weight: 10 } : null,
+    metaCents
+      ? {
+          cents: metaCents, listCents: metaOnSale ? metaRegular : null, weight: 6,
+          currency: meta($, "product:price:currency", "og:price:currency") ?? currencyOnSite(metaPrice, host),
+        }
+      : null,
+    microdataPrice($, scan, host),
+    ...(wholePage
+      ? [wooVariationPrice($, pageUrl), visiblePrice($, scan, host), trackingPrice($), embeddedPrice($, title, host)]
+      : []),
+  ];
+  const found = adapter.priceCents
+    ? { cents: adapter.priceCents, listCents: adapter.listPriceCents ?? null, currency: adapter.currency ?? null }
+    : pickPrice(readings);
+
+  const priceCents = found?.cents ?? null;
+  const currency = found
+    ? found.currency ?? ld.currency ??
+      meta($, "product:price:currency", "og:price:currency", "priceCurrency") ??
+      $('[itemprop="priceCurrency"]').first().attr("content") ??
+      readings.find((r) => r?.currency)?.currency ?? null
+    : null;
 
   const listPriceCents = onlyIfHigher(
-    adapter.listPriceCents ?? ld.listPriceCents ??
+    found?.listCents ??
       parsePrice(meta($, "product:original_price:amount", "og:original_price:amount", "product:regular_price:amount")) ??
-      (metaOnSale ? metaRegular : null) ??
       shopifyThemeListPrice($),
     priceCents,
   );
-
-  const title =
-    clean(adapter.title) ?? clean(ld.title) ??
-    clean(meta($, "og:title", "twitter:title")) ?? clean($("h1").first().text()) ?? clean($("title").text());
 
   const imageUrl =
     absolutize(adapter.imageUrl, pageUrl) ?? absolutize(ld.imageUrl, pageUrl) ??
