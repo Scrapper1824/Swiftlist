@@ -6,6 +6,7 @@ import { Fox } from "./components/Fox";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { ForgotPage, LoginPage, ResetPage, SetupPage, SignupPage } from "./pages/Auth";
 import { AdminPage } from "./pages/Admin";
+import { CopyrightPage, PrivacyPage, TermsPage } from "./pages/Legal";
 import { ListPage } from "./pages/ListPage";
 import { ListsPage } from "./pages/Lists";
 import { LandingPage, NotFoundPage, SettingsPage } from "./pages/Misc";
@@ -46,6 +47,9 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/lists/:id" element={<RequireAuth><ListPage /></RequireAuth>} />
           <Route path="/settings" element={<RequireAuth><SettingsPage /></RequireAuth>} />
           <Route path="/admin" element={<RequireAuth><AdminPage /></RequireAuth>} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/copyright" element={<CopyrightPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
         </SetupGate>

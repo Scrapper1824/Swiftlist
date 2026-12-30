@@ -1,7 +1,7 @@
 import { motion } from "framer-motion";
-import { ArrowRight, Gift, Link2, Radio, StickyNote } from "lucide-react";
+import { ArrowRight, Download, Gift, Link2, Radio, StickyNote } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { AppShell, PageFade, PageHead, ThemeSwitch } from "../components/AppShell";
 import { Fox } from "../components/Fox";
@@ -119,9 +119,59 @@ export function SettingsPage() {
             <Field label="New password" hint="8+ characters"><Input type="password" autoComplete="new-password" minLength={8} value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} required /></Field>
             <Button type="submit" loading={busy === "pw"}>Change password</Button>
           </form>
+          <YourData />
         </div>
       </PageFade>
     </AppShell>
+  );
+}
+
+/** Download everything Swiftlist holds about you, or delete it. */
+function YourData() {
+  const { user, setUser } = useAuth();
+  const nav = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function remove(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api("/me", { method: "DELETE", body: { password } });
+      setUser(null);
+      nav("/login", { replace: true });
+      toast.success("Your account and lists are deleted.");
+    } catch (err) {
+      toast.error((err as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card space-y-3.5 p-5">
+      <h2 className="text-[14px] font-semibold">Your data</h2>
+      <p className="text-sm leading-relaxed text-muted">
+        Get a copy of your account, lists and notes as a file. The <Link to="/privacy" className="text-accent-hi hover:underline">Privacy Policy</Link> explains what's kept and why.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <a href="/api/me/export" download className={`${ctl.base} ${ctl.size.md} ${ctl.variant.secondary}`}><Download className="size-4" /> Download my data</a>
+        {!user?.isAdmin && !open && <Button type="button" variant="danger" onClick={() => setOpen(true)}>Delete my account</Button>}
+      </div>
+      {user?.isAdmin && <p className="text-sm text-faint">The admin account runs this Swiftlist, so it can't be deleted here.</p>}
+      {open && (
+        <form onSubmit={remove} className="space-y-3.5 rounded-ctl bg-well p-3.5 shadow-[inset_0_0_0_1px_var(--border)]">
+          <p className="text-sm leading-relaxed text-muted">
+            This deletes your account, lists, notes, share links and the gifts you marked for other people. It can't be undone.
+          </p>
+          <Field label="Your password"><Input type="password" autoComplete="current-password" required autoFocus value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" variant="danger" loading={busy}>Delete everything</Button>
+            <Button type="button" variant="ghost" onClick={() => { setOpen(false); setPassword(""); }}>Keep my account</Button>
+          </div>
+        </form>
+      )}
+    </section>
   );
 }
 

@@ -7,6 +7,7 @@ import {
 } from "../auth.js";
 import { config } from "../config.js";
 import { db, signupsOpen, userCount, type User } from "../db.js";
+import { acceptTerms } from "../legal.js";
 import { sendPasswordReset } from "../mail.js";
 
 export const authRouter = Router();
@@ -40,6 +41,7 @@ async function createUser(body: { email: string; password: string; displayName: 
     if (isAdmin && userCount() > 0) return { error: "Swiftlist is already set up. Sign in instead." };
     db.prepare("INSERT INTO users (id, email, password_hash, display_name, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?)")
       .run(id, body.email, hash, body.displayName, isAdmin ? 1 : 0, Date.now());
+    if (!isAdmin) acceptTerms(id);
     return { user: toPublicUser(db.prepare("SELECT * FROM users WHERE id = ?").get(id) as User) };
   })();
 }
@@ -68,7 +70,8 @@ authRouter.post("/auth/signup", limiter, async (req, res) => {
     res.setHeader("Retry-After", "3600");
     return void res.status(429).json({ error: "Too many new accounts right now. Try again in an hour." });
   }
-  const body = z.object({ email, password, displayName }).parse(req.body);
+  const agree = z.literal(true, "Confirm your age and agree to the Terms and Privacy Policy to make an account.");
+  const body = z.object({ email, password, displayName, agree }).parse(req.body);
   const r = await createUser(body, false);
   if ("error" in r) return void res.status(409).json({ error: r.error });
   createSession(res, req, r.user.id);

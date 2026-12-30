@@ -23,6 +23,7 @@ Built with **Node.js** (Express + SQLite) and a React web app. No outside servic
 - **Live updates**: new items appear on family's screens instantly, and you can see who's viewing.
 - **Secret gift claiming**: family marks what they're buying; you never see it.
 - **Price-drop badge** when a refetch finds a lower price.
+- **Privacy policy, terms and copyright pages**, plus data download and account deletion for everyone.
 - Light and dark mode, phone-friendly layouts, smooth animations.
 
 ## Run it

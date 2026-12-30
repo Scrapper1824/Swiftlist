@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import { config } from "./config.js";
 import { db, type User } from "./db.js";
+import { hasAcceptedTerms } from "./legal.js";
 
 // scrypt at OWASP's recommended cost (N=2^15, r=8, p=3: about 32 MB and ~100 ms per hash).
 // Hashes store their own cost, so it can be raised later; older hashes are upgraded at sign-in.
@@ -73,10 +74,14 @@ export function destroySession(req: Request, res: Response) {
   res.clearCookie(SESSION_COOKIE, { path: "/" });
 }
 
-export type PublicUser = { id: string; email: string; displayName: string; isAdmin: boolean };
+export type PublicUser = { id: string; email: string; displayName: string; isAdmin: boolean; needsTerms: boolean };
 type UserRow = Pick<User, "id" | "email" | "display_name" | "is_admin">;
 export const toPublicUser = (u: UserRow): PublicUser =>
-  ({ id: u.id, email: u.email, displayName: u.display_name, isAdmin: u.is_admin === 1 });
+  ({
+    id: u.id, email: u.email, displayName: u.display_name, isAdmin: u.is_admin === 1,
+    // The admin runs the site, so there is no agreement to ask them for.
+    needsTerms: u.is_admin !== 1 && !hasAcceptedTerms(u.id),
+  });
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace

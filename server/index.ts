@@ -8,6 +8,7 @@ import { ZodError } from "zod";
 import { cleanupExpired, csrfGuard, loadUser, rateLimit, requireUser } from "./auth.js";
 import { config, imagesDir } from "./config.js";
 import { migrate } from "./db.js";
+import { accountRouter } from "./routes/account.js";
 import { adminRouter } from "./routes/admin.js";
 import { authRouter } from "./routes/auth.js";
 import { listsRouter, retryFailedItems, startDailyPriceCheck } from "./routes/lists.js";
@@ -88,6 +89,7 @@ app.use("/api/lists/:id/import/amazon/preview", requireUser, express.json({ limi
 app.use("/api", express.json({ limit: "100kb" }));
 app.get("/api/health", async (_req, res) => void res.json({ ok: true, version: (await getVersion()).sha }));
 app.use("/api", authRouter);
+app.use("/api", accountRouter);
 app.use("/api", sharedRouter);
 app.use("/api", adminRouter);
 app.use("/api", listsRouter);

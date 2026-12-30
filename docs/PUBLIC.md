@@ -82,7 +82,24 @@ When someone adds a link, the server fetches it. Swiftlist makes sure that can't
 - The hidden browser's traffic all goes through the same address checks. Its UDP traffic
   (WebRTC, QUIC) is turned off.
 
-## 5. Keep it updated and backed up
+## 5. Privacy policy, terms and copyright
+
+Swiftlist has public [`/privacy`](../web/src/pages/Legal.tsx), `/terms` and `/copyright` pages, linked at the bottom
+of every page. They describe what the code really does.
+
+- Fill in **Admin → Legal pages** with who runs the site, a contact email, and your state and country.
+  The pages show these to everyone. A mailing address and phone are optional.
+- New accounts must confirm they're 13 or older and agree. People who joined earlier see a notice
+  asking them to. Swiftlist records the version and time.
+- Everyone can download their data or delete their account in **Settings**.
+- US copyright "safe harbor" also needs you to register a contact in the
+  [Copyright Office's agent directory](https://www.copyright.gov/dmca-directory), with a name, address, phone and email.
+- If you change what Swiftlist collects or shares (ads, analytics, affiliate links), update
+  `web/src/pages/Legal.tsx`, and set a new `LEGAL_VERSION` in `server/legal.ts` so people are asked again.
+
+The pages are a careful starting point, not legal advice.
+
+## 6. Keep it updated and backed up
 
 - Use **Admin → Update Swiftlist** regularly. Updates come from the protected `main` branch on
   GitHub.
