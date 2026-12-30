@@ -1,7 +1,7 @@
 # Running a public Swiftlist
 
-Swiftlist can run with sign-ups open to anyone on the internet. Follow this checklist before you
-share the address.
+Swiftlist can be reached by anyone on the internet, invite only or with open sign-ups. Follow this
+checklist before you share the address.
 
 ## 1. HTTPS through a reverse proxy
 
@@ -26,8 +26,10 @@ TRUST_PROXY=1
 
 The admin page (crown icon) has the controls:
 
-- **Sign-ups**: open or close new accounts at any time. `SWIFTLIST_SIGNUPS=closed` in `.env` sets
-  the starting state; the admin page setting wins once you change it.
+- **Sign-ups**: invite only by default. Create an invite and send its link to one person. A link makes
+  one account, works for 7 days and can be cancelled. You can also open sign-ups to everyone.
+  `SWIFTLIST_SIGNUPS=open` in `.env` sets the starting state; the admin page setting wins once you change it.
+- Share links keep working without an account. People only need one to make lists or mark gifts.
 - **People**: turn an account off (it is signed out everywhere and can't sign in) or delete it with
   all of its lists.
 

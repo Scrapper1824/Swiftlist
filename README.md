@@ -23,6 +23,7 @@ Built with **Node.js** (Express + SQLite) and a React web app. No outside servic
 - **Live updates**: new items appear on family's screens instantly, and you can see who's viewing.
 - **Secret gift claiming**: family marks what they're buying; you never see it.
 - **Price-drop badge** when a refetch finds a lower price.
+- **Invite only**: the admin sends one-time invite links, or opens sign-ups to everyone.
 - **Privacy policy, terms and copyright pages**, plus data download and account deletion for everyone.
 - Light and dark mode, phone-friendly layouts, smooth animations.
 
@@ -92,7 +93,7 @@ npm run typecheck
 | `PUBLIC_URL` | `http://localhost:3000` | Address family uses; goes into share links and reset emails |
 | `DATA_DIR` | `./data` | Where the database and images are stored |
 | `TRUST_PROXY` | `0` | Set to `1` behind nginx, Caddy, Cloudflare Tunnel, etc. (only together with `HOST=127.0.0.1`) |
-| `SWIFTLIST_SIGNUPS` | `open` | `closed` starts with new accounts turned off. The admin page can change it. |
+| `SWIFTLIST_SIGNUPS` | `invite` | New accounts need an invite. `open` starts with sign-ups open to anyone. The admin page can change it. |
 | `LIMIT_*` | see [docs/PUBLIC.md](docs/PUBLIC.md) | Per-account limits for a public Swiftlist |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | empty | Optional, for password-reset emails. Without them, reset links are printed in the server log. |
 

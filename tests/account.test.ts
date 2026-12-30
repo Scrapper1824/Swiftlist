@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.hoisted(() => {
   process.env.DATA_DIR = require("node:fs").mkdtempSync(require("node:path").join(require("node:os").tmpdir(), "swiftlist-test-"));
 });
-const { db, migrate } = await import("../server/db");
+const { db, migrate, setSetting } = await import("../server/db");
 const { csrfGuard, loadUser } = await import("../server/auth");
 const { authRouter } = await import("../server/routes/auth");
 const { accountRouter } = await import("../server/routes/account");
@@ -46,6 +46,7 @@ describe("accounts and the legal pages", () => {
 
   it("needs agreement to sign up, and records it", async () => {
     admin = (await call("POST", "/setup", { email: "boss@x.co", password: pw, displayName: "Boss" })).cookie;
+    setSetting("signups", "open");
     const form = { email: "kit@x.co", password: pw, displayName: "Kit" };
     expect((await call("POST", "/auth/signup", form)).status).toBe(400);
     expect((await call("POST", "/auth/signup", { ...form, agree: false })).json.error).toMatch(/agree/);

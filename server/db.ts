@@ -133,6 +133,18 @@ const migrations: string[] = [
     PRIMARY KEY (user_id, version)
   );
   `,
+  // v8: invites, and sites that already have accounts become invite only. The admin can open sign-ups again.
+  `
+  CREATE TABLE IF NOT EXISTS invites (
+    id         TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    label      TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  INSERT INTO settings (key, value) SELECT 'signups', 'closed' WHERE EXISTS (SELECT 1 FROM users)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+  `,
 ];
 
 export const userCount = () => (db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n;
@@ -157,8 +169,8 @@ export function getSetting(key: string): string | null {
 export function setSetting(key: string, value: string) {
   db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
 }
-/** Sign-ups are open unless the admin closed them (or SWIFTLIST_SIGNUPS=closed set the default). */
-export const signupsOpen = () => (getSetting("signups") ?? (/^(closed|off|0|false)$/i.test(process.env.SWIFTLIST_SIGNUPS ?? "") ? "closed" : "open")) === "open";
+/** New accounts need an invite unless the admin opened sign-ups (or SWIFTLIST_SIGNUPS=open set the default). */
+export const signupsOpen = () => (getSetting("signups") ?? (/^(open|on|1|true)$/i.test(process.env.SWIFTLIST_SIGNUPS?.trim() ?? "") ? "open" : "closed")) === "open";
 export type List = {
   id: string; owner_id: string; title: string; description: string; emoji: string;
   created_at: number; updated_at: number;

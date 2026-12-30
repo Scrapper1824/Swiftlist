@@ -160,6 +160,7 @@ export function cleanupExpired() {
   const now = Date.now();
   db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(now);
   db.prepare("DELETE FROM password_resets WHERE expires_at < ?").run(now);
+  db.prepare("DELETE FROM invites WHERE expires_at < ?").run(now);
 }
 
 export const resetUrl = (token: string) => `${config.publicUrl}/reset/${token}`;

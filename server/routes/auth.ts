@@ -7,6 +7,7 @@ import {
 } from "../auth.js";
 import { config } from "../config.js";
 import { db, signupsOpen, userCount, type User } from "../db.js";
+import { inviteWorks, useInvite } from "../invites.js";
 import { acceptTerms } from "../legal.js";
 import { sendPasswordReset } from "../mail.js";
 
@@ -32,13 +33,24 @@ authRouter.get("/setup", (_req, res) => {
   res.json({ needsSetup: userCount() === 0, signupsOpen: signupsOpen() });
 });
 
-async function createUser(body: { email: string; password: string; displayName: string }, isAdmin: boolean) {
+const INVITE_GONE = "This invite has expired or was already used. Ask for a new one.";
+
+/** Lets the invite page say right away when a link no longer works. */
+authRouter.get("/invites/:token", (req, res) => {
+  if (!inviteWorks(String(req.params.token))) return void res.status(404).json({ error: INVITE_GONE });
+  res.json({ ok: true });
+});
+
+async function createUser(body: { email: string; password: string; displayName: string; invite?: string }, isAdmin: boolean) {
   const id = crypto.randomUUID();
   const hash = await hashPassword(body.password);
   // Check and insert in one transaction so two first-run requests can't both become admin.
   return db.transaction(() => {
     if (db.prepare("SELECT 1 FROM users WHERE email = ?").get(body.email)) return { error: "An account with that email already exists." };
     if (isAdmin && userCount() > 0) return { error: "Swiftlist is already set up. Sign in instead." };
+    // In the same transaction as the new account, so one invite can never make two.
+    const invited = !!body.invite && useInvite(body.invite);
+    if (!isAdmin && !invited && !signupsOpen()) return { error: INVITE_GONE };
     db.prepare("INSERT INTO users (id, email, password_hash, display_name, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?)")
       .run(id, body.email, hash, body.displayName, isAdmin ? 1 : 0, Date.now());
     if (!isAdmin) acceptTerms(id);
@@ -56,8 +68,10 @@ authRouter.post("/setup", limiter, async (req, res) => {
 
 authRouter.post("/auth/signup", limiter, async (req, res) => {
   if (userCount() === 0) return void res.status(409).json({ error: "Finish setting up Swiftlist first.", needsSetup: true });
-  if (!signupsOpen()) {
-    return void res.status(403).json({ error: "New accounts are closed on this Swiftlist. Ask the person who runs it.", code: "signups-closed" });
+  const invite = typeof req.body?.invite === "string" && req.body.invite ? req.body.invite as string : undefined;
+  if (!signupsOpen() && !(invite && inviteWorks(invite))) {
+    const error = invite ? INVITE_GONE : "This Swiftlist is invite only. Ask the person who runs it for an invite.";
+    return void res.status(403).json({ error, code: "signups-closed" });
   }
   // A hidden form field people never see. Bots that fill in every box give themselves away.
   if (typeof req.body?.website === "string" && req.body.website.trim()) {
@@ -72,7 +86,7 @@ authRouter.post("/auth/signup", limiter, async (req, res) => {
   }
   const agree = z.literal(true, "Confirm your age and agree to the Terms and Privacy Policy to make an account.");
   const body = z.object({ email, password, displayName, agree }).parse(req.body);
-  const r = await createUser(body, false);
+  const r = await createUser({ ...body, invite }, false);
   if ("error" in r) return void res.status(409).json({ error: r.error });
   createSession(res, req, r.user.id);
   res.status(201).json({ user: r.user });
