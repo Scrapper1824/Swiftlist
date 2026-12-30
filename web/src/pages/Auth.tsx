@@ -1,12 +1,12 @@
 import { motion } from "framer-motion";
 import { Crown, Gift, Link2, Users } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Fox, Wordmark } from "../components/Fox";
 import { LegalLinks } from "../components/LegalLinks";
 import { Button, Field, Input } from "../components/ui";
-import { api, type User } from "../lib/api";
+import { api, ApiError, type User } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
 const PITCH: [typeof Gift, string][] = [
@@ -96,7 +96,7 @@ export function LoginPage() {
 
 function SignupHint({ next }: { next: string }) {
   const { signupsOpen } = useAuth();
-  if (!signupsOpen) return null;
+  if (!signupsOpen) return <p className="mt-6 text-center text-sm text-muted">New here? Swiftlist is invite only.</p>;
   return (
     <p className="mt-6 text-center text-sm text-muted">
       New here? <Link to={`/signup${next !== "/lists" ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-medium text-accent-hi hover:underline">Create an account</Link>
@@ -105,18 +105,30 @@ function SignupHint({ next }: { next: string }) {
 }
 
 export function SignupPage() {
-  const { user, setUser, signupsOpen } = useAuth();
+  const { user, loading, setUser, signupsOpen } = useAuth();
   const nav = useNavigate();
   const next = useNext();
+  const { token: invite } = useParams();
+  const [inviteState, setInviteState] = useState<"checking" | "ok" | "gone">("checking");
+  useEffect(() => {
+    if (!invite) return;
+    setInviteState("checking");
+    // Only a clear "no" from the server counts; if the check itself fails, let them try the form.
+    api(`/invites/${encodeURIComponent(invite)}`).then(() => setInviteState("ok"))
+      .catch((e) => setInviteState(e instanceof ApiError && e.status === 404 ? "gone" : "ok"));
+  }, [invite]);
   // "website" is a trap field hidden from people; sign-up bots fill it in and get turned away.
   const [form, setForm] = useState({ displayName: "", email: "", password: "", website: "", agree: false });
   const [busy, setBusy] = useState(false);
   if (user) return <Navigate to={next} replace />;
-  if (!signupsOpen) {
+  if (loading || (invite && inviteState === "checking")) return null;
+  if (!signupsOpen && (!invite || inviteState === "gone")) {
     return (
-      <AuthLayout title="New accounts are closed" subtitle="This Swiftlist isn't taking new sign-ups right now.">
+      <AuthLayout title={invite ? "This invite doesn't work" : "Swiftlist is invite only"}
+        subtitle={invite ? "It has expired or was already used." : "You need an invite link to make an account."}>
         <div className="card p-4 leading-relaxed text-muted">
-          Ask the person who runs it to open sign-ups, or sign in if you already have an account.
+          Ask the person who runs it for {invite ? "a new invite" : "an invite"}, or sign in if you already have an account.
+          You don't need an account to look at a list someone shared with you.
         </div>
         <p className="mt-6 text-center text-sm"><Link to="/login" className="font-medium text-accent-hi hover:underline">Sign in</Link></p>
       </AuthLayout>
@@ -127,7 +139,7 @@ export function SignupPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      const r = await api<{ user: User }>("/auth/signup", { body: form });
+      const r = await api<{ user: User }>("/auth/signup", { body: { ...form, invite } });
       setUser(r.user);
       toast.success(`Welcome to Swiftlist, ${r.user.displayName}!`);
       nav(next, { replace: true });
@@ -140,7 +152,7 @@ export function SignupPage() {
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
   return (
-    <AuthLayout title="Create your account" subtitle="It takes ten seconds. Then start wishing.">
+    <AuthLayout title={invite ? "You're invited" : "Create your account"} subtitle="It takes ten seconds. Then start wishing.">
       <form onSubmit={submit} className="space-y-3.5">
         <Field label="Your name"><Input autoComplete="name" required value={form.displayName} onChange={set("displayName")} autoFocus placeholder="What family calls you" /></Field>
         <Field label="Email"><Input type="email" autoComplete="email" required value={form.email} onChange={set("email")} /></Field>

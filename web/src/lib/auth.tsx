@@ -17,14 +17,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
-  const [signupsOpen, setSignupsOpen] = useState(true);
+  const [signupsOpen, setSignupsOpen] = useState(false);
 
   useEffect(() => {
     Promise.all([
       api<{ user: User | null }>("/me").then((r) => setUser(r.user)).catch(() => setUser(null)),
       api<{ needsSetup: boolean; signupsOpen?: boolean }>("/setup").then((r) => {
         setNeedsSetup(r.needsSetup);
-        setSignupsOpen(r.signupsOpen !== false);
+        setSignupsOpen(r.signupsOpen === true);
       }).catch(() => {}),
     ]).finally(() => setLoading(false));
   }, []);

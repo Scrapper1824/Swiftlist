@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { CheckCircle2, CircleAlert, Crown, Download, GitCommitHorizontal, Power, RefreshCw, Sparkles, Trash2, UserPlus } from "lucide-react";
+import { CheckCircle2, CircleAlert, Copy, Crown, Download, GitCommitHorizontal, Power, RefreshCw, Sparkles, Trash2, UserPlus } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -97,7 +97,7 @@ function BrowserCard() {
   );
 }
 
-/** Whether strangers can create accounts, and the limits every account gets. */
+/** Whether new accounts need an invite, the invites themselves, and the limits every account gets. */
 function SignupsCard() {
   const [s, setS] = useState<SiteSettings | null>(null);
   const [busy, setBusy] = useState(false);
@@ -106,11 +106,12 @@ function SignupsCard() {
   }, []);
   if (!s) return null;
   async function toggle() {
+    if (!s!.signupsOpen && !window.confirm("Let anyone on the internet create an account?")) return;
     setBusy(true);
     try {
       const r = await api<SiteSettings>("/admin/settings", { method: "PATCH", body: { signupsOpen: !s!.signupsOpen } });
       setS(r);
-      toast.success(r.signupsOpen ? "Anyone can create an account now." : "New accounts are closed.");
+      toast.success(r.signupsOpen ? "Anyone can create an account now." : "Swiftlist is invite only now.");
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -122,22 +123,104 @@ function SignupsCard() {
   return (
     <section className="card p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+        <div className="min-w-0 flex-1 basis-60">
           <h2 className="text-[14px] font-semibold">Sign-ups</h2>
           <p className="mt-1 text-sm text-muted">
-            {s.signupsOpen ? "Anyone who can open this Swiftlist can create an account." : "Closed. Only people who already have an account can sign in."}
+            {s.signupsOpen ? "Anyone who can open this Swiftlist can create an account." : "Invite only. Nobody can create an account without an invite from you."}
           </p>
         </div>
         <Button variant="secondary" size="sm" onClick={toggle} loading={busy}>
-          {!busy && <UserPlus className="size-4" />} {s.signupsOpen ? "Close sign-ups" : "Open sign-ups"}
+          {s.signupsOpen ? "Make invite only" : "Open to everyone"}
         </Button>
       </div>
+      {!s.signupsOpen && <Invites />}
       <p className={note}>
         Each account can have {show(l.listsPerUser)} lists of up to {show(l.itemsPerList)} items, check {show(l.linkChecksPerDay)} links
         and run {show(l.importsPerDay)} imports a day. At most {show(l.signupsPerHour)} new accounts an hour
         {l.maxUsers ? `, and ${l.maxUsers.toLocaleString()} accounts in total` : ""}. You aren't limited. Change these with the LIMIT_ settings in .env.
       </p>
     </section>
+  );
+}
+
+type Invite = { id: string; label: string; createdAt: number; expiresAt: number };
+
+/** Makes invite links and lists the ones nobody has used yet. */
+function Invites() {
+  const [invites, setInvites] = useState<Invite[]>([]);
+  const [label, setLabel] = useState("");
+  const [made, setMade] = useState<{ invite: Invite; url: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => api<{ invites: Invite[] }>("/admin/invites").then((r) => setInvites(r.invites)).catch((e) => toast.error((e as Error).message));
+  useEffect(() => { load(); }, []);
+
+  async function create(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      setMade(await api<{ invite: Invite; url: string }>("/admin/invites", { body: { label } }));
+      setLabel("");
+      load();
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(made!.url);
+      toast.success("Invite link copied.");
+    } catch {
+      toast.error("Couldn't copy. Select the link and copy it yourself.");
+    }
+  }
+
+  async function cancel(i: Invite) {
+    try {
+      await api(`/admin/invites/${i.id}`, { method: "DELETE" });
+      toast("Invite cancelled. Its link doesn't work anymore.");
+      if (made?.invite.id === i.id) setMade(null);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+    load();
+  }
+
+  return (
+    <div className="mt-4">
+      <form onSubmit={create} className="flex items-end gap-2">
+        <div className="min-w-0 flex-1">
+          <Field label="Who is it for?" hint="Optional"><Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} placeholder="Grandma" /></Field>
+        </div>
+        <Button type="submit" loading={busy}>{!busy && <UserPlus className="size-4" />} Create invite</Button>
+      </form>
+      {made && (
+        <div className="mt-3 rounded-ctl bg-well p-3.5 shadow-[inset_0_0_0_1px_var(--accent-line)]">
+          <p className="text-sm text-muted">Send this link{made.invite.label && <> to <b className="font-semibold text-ink">{made.invite.label}</b></>}. It makes one account and works for 7 days. You won't see it again after you leave this page.</p>
+          <div className="mt-2.5 flex items-center gap-2">
+            <code className="min-w-0 flex-1 select-all overflow-x-auto whitespace-nowrap rounded-chip bg-fill-active px-2 py-1.5 font-mono text-xs text-ink">{made.url}</code>
+            <Button size="sm" onClick={copy}><Copy className="size-4" /> Copy</Button>
+          </div>
+        </div>
+      )}
+      {invites.length > 0 && (
+        <ul className="-mx-2 mt-3 space-y-0.5" aria-label="Unused invites">
+          {invites.map((i) => (
+            <li key={i.id} className="flex items-center gap-3 rounded-ctl px-2 py-1.5 transition-colors hover:bg-fill-hover">
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-semibold">{i.label || "Invite"}</div>
+                <div className="text-sm text-faint">Not used yet · works until {new Date(i.expiresAt).toLocaleDateString()}</div>
+              </div>
+              <IconButton onClick={() => cancel(i)} title="Cancel invite" aria-label={`Cancel invite${i.label ? ` for ${i.label}` : ""}`} className="hover:!bg-bad-soft hover:!text-bad">
+                <Trash2 className="size-4" />
+              </IconButton>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

@@ -5,6 +5,7 @@ import { config } from "../config.js";
 import { db, setSetting, signupsOpen, type User } from "../db.js";
 import { disconnect } from "../events.js";
 import { removeUnusedImages, savedImages } from "../images.js";
+import { cancelInvite, createInvite, listInvites } from "../invites.js";
 import { browserStatus } from "../scraper/browser.js";
 import { checkForUpdates, UPDATE_EXIT_CODE } from "../updater.js";
 
@@ -55,8 +56,22 @@ adminRouter.get("/admin/settings", requireAdmin, (_req, res) => {
 adminRouter.patch("/admin/settings", requireAdmin, (req, res) => {
   const body = z.object({ signupsOpen: z.boolean() }).parse(req.body);
   setSetting("signups", body.signupsOpen ? "open" : "closed");
-  console.log(`[swiftlist] ${req.user!.email} ${body.signupsOpen ? "opened" : "closed"} sign-ups`);
+  console.log(`[swiftlist] ${req.user!.email} ${body.signupsOpen ? "opened sign-ups to everyone" : "made sign-ups invite only"}`);
   res.json({ signupsOpen: signupsOpen(), limits: config.limits });
+});
+
+adminRouter.get("/admin/invites", requireAdmin, (_req, res) => {
+  res.json({ invites: listInvites() });
+});
+
+adminRouter.post("/admin/invites", requireAdmin, (req, res) => {
+  const { label } = z.object({ label: z.string().trim().max(60).default("") }).parse(req.body);
+  res.status(201).json(createInvite(label));
+});
+
+adminRouter.delete("/admin/invites/:id", requireAdmin, (req, res) => {
+  if (!cancelInvite(String(req.params.id))) return void res.status(404).json({ error: "That invite was already used or cancelled." });
+  res.json({ ok: true });
 });
 
 /** The admin can't turn off or delete their own account or another admin's. */

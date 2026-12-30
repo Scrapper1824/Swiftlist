@@ -17,7 +17,7 @@ const FEATURES = [
 ];
 
 export function LandingPage() {
-  const { user, loading } = useAuth();
+  const { user, loading, signupsOpen } = useAuth();
   if (!loading && user) return <Navigate to="/lists" replace />;
   return (
     <AppShell>
@@ -31,9 +31,16 @@ export function LandingPage() {
             Paste a link from any store and get a clean card with the price and picture. Share your list with family and watch it update live.
           </p>
           <div className="mt-7 flex flex-wrap gap-2">
-            <Link to="/signup" className={`${ctl.base} ${ctl.size.lg} ${ctl.variant.primary}`}>Start your list <ArrowRight className="size-4" /></Link>
-            <Link to="/login" className={`${ctl.base} ${ctl.size.lg} ${ctl.variant.secondary}`}>I have an account</Link>
+            {signupsOpen ? (
+              <>
+                <Link to="/signup" className={`${ctl.base} ${ctl.size.lg} ${ctl.variant.primary}`}>Start your list <ArrowRight className="size-4" /></Link>
+                <Link to="/login" className={`${ctl.base} ${ctl.size.lg} ${ctl.variant.secondary}`}>I have an account</Link>
+              </>
+            ) : (
+              <Link to="/login" className={`${ctl.base} ${ctl.size.lg} ${ctl.variant.primary}`}>Sign in <ArrowRight className="size-4" /></Link>
+            )}
           </div>
+          {!loading && !signupsOpen && <p className="mt-3 text-sm text-faint">New accounts are by invite only.</p>}
         </motion.div>
         <motion.div className="relative mx-auto w-full max-w-md" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08, duration: 0.35 }}>
           <div className="card relative space-y-1.5 p-2">

@@ -40,6 +40,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
+          <Route path="/invite/:token" element={<SignupPage />} />
           <Route path="/forgot" element={<ForgotPage />} />
           <Route path="/reset/:token" element={<ResetPage />} />
           <Route path="/s/:token" element={<SharedPage />} />

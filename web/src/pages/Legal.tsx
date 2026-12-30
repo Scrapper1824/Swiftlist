@@ -84,6 +84,7 @@ export function PrivacyPage() {
               <li><B>Your lists:</B> titles, descriptions, links, prices, pictures, notes and anything else you add. If you upload a saved Amazon list, we read the items from it and don't keep the page itself.</li>
               <li><B>Sharing:</B> the share links you make, the shared lists you open while signed in, and the gifts you mark as yours.</li>
               <li><B>Agreement:</B> which version of the Terms you agreed to and when.</li>
+              <li><B>Invites:</B> if the person who runs this site invites you, the name they write on the invite, until it's used, cancelled or expires.</li>
               <li><B>Technical information:</B> when you signed in, and your IP address. Swiftlist uses the IP address in memory to limit abuse and doesn't save it to its database.</li>
               <li><B>Server logs:</B> errors, links that couldn't be read, and actions the admin takes on accounts, which can include an email address.{!info.sendsEmail && " Password reset requests are logged too, with your email address and the reset link, because this server doesn't send email."}</li>
             </Items>
