@@ -4,6 +4,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Fox, Wordmark } from "../components/Fox";
+import { LegalLinks } from "../components/LegalLinks";
 import { Button, Field, Input } from "../components/ui";
 import { api, type User } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -35,7 +36,7 @@ function AuthLayout({ title, subtitle, children }: { title: string; subtitle: st
             ))}
           </ul>
         </div>
-        <p className="text-sm text-faint">Self-hosted. Your lists stay on your server.</p>
+        <p className="text-sm text-faint">No ads and no tracking.</p>
       </aside>
       <section className="panel flex min-h-[calc(100dvh-16px)] items-center justify-center px-5 py-12">
         <motion.div className="w-full max-w-[340px]" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}>
@@ -43,6 +44,7 @@ function AuthLayout({ title, subtitle, children }: { title: string; subtitle: st
           <h1 className="font-display text-3xl font-semibold">{title}</h1>
           <p className="mt-1.5 text-muted">{subtitle}</p>
           <div className="mt-7">{children}</div>
+          <div className="mt-10"><LegalLinks center /></div>
         </motion.div>
       </section>
     </div>
@@ -107,7 +109,7 @@ export function SignupPage() {
   const nav = useNavigate();
   const next = useNext();
   // "website" is a trap field hidden from people; sign-up bots fill it in and get turned away.
-  const [form, setForm] = useState({ displayName: "", email: "", password: "", website: "" });
+  const [form, setForm] = useState({ displayName: "", email: "", password: "", website: "", agree: false });
   const [busy, setBusy] = useState(false);
   if (user) return <Navigate to={next} replace />;
   if (!signupsOpen) {
@@ -146,6 +148,14 @@ export function SignupPage() {
         <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
           <label>Website<input type="text" name="website" tabIndex={-1} autoComplete="off" value={form.website} onChange={set("website")} /></label>
         </div>
+        <label className="flex cursor-pointer items-start gap-2.5 py-1 text-sm leading-relaxed text-muted">
+          <input type="checkbox" required checked={form.agree} onChange={(e) => setForm({ ...form, agree: e.target.checked })}
+            className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]" />
+          <span>
+            I'm 13 or older and I agree to the <Link to="/terms" target="_blank" className="font-medium text-accent-hi hover:underline">Terms</Link>.
+            I've read the <Link to="/privacy" target="_blank" className="font-medium text-accent-hi hover:underline">Privacy Policy</Link>.
+          </span>
+        </label>
         <Button type="submit" size="lg" className="mt-1.5 w-full" loading={busy}>Create account</Button>
       </form>
       <p className="mt-6 text-center text-sm text-muted">

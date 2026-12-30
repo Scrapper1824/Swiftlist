@@ -17,7 +17,9 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   return data as T;
 }
 
-export type User = { id: string; email: string; displayName: string; isAdmin: boolean };
+export type User = { id: string; email: string; displayName: string; isAdmin: boolean; needsTerms: boolean };
+export type LegalDetails = { operatorName: string; contactEmail: string; location: string; postalAddress: string; phone: string };
+export type LegalInfo = LegalDetails & { version: string; sendsEmail: boolean };
 export type List = { id: string; title: string; description: string; emoji: string; createdAt: number; updatedAt: number };
 export type ListSummary = List & { itemCount: number; previews: string[] };
 export type SharedSummary = ListSummary & { ownerName: string; token: string };

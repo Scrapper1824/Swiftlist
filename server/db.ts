@@ -124,6 +124,15 @@ const migrations: string[] = [
   UPDATE items SET price_cents = NULL, list_price_cents = CASE WHEN list_price_manual = 1 THEN list_price_cents ELSE NULL END
     WHERE url IS NOT NULL AND price_manual = 0 AND currency IS NULL AND price_cents % 100 = 0 AND price_cents <= 6000;
   `,
+  // v7: which version of the Terms and Privacy Policy each person agreed to, and when.
+  `
+  CREATE TABLE IF NOT EXISTS terms_acceptances (
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    version     TEXT NOT NULL,
+    accepted_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, version)
+  );
+  `,
 ];
 
 export const userCount = () => (db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n;

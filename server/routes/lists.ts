@@ -5,6 +5,7 @@ import { randomToken, rateLimit, requireUser } from "../auth.js";
 import { config } from "../config.js";
 import { db, type Item, type List, type Share } from "../db.js";
 import { disconnect, publish, subscribe } from "../events.js";
+import { removeUnusedImages, savedImages } from "../images.js";
 import { AmazonImportError, fetchAmazonList, parseSavedAmazonList } from "../scraper/amazonList.js";
 import { cacheImage, normalizeUrl, guessTitle, saveDataImage, ScrapeError, scrapeProduct } from "../scraper/index.js";
 import { onlyIfHigher } from "../scraper/parse.js";
@@ -390,7 +391,9 @@ listsRouter.patch("/lists/:id", (req, res) => {
 listsRouter.delete("/lists/:id", (req, res) => {
   const list = ownedList(req, res);
   if (!list) return;
+  const pictures = savedImages({ listId: list.id });
   db.prepare("DELETE FROM lists WHERE id = ?").run(list.id);
+  removeUnusedImages(pictures);
   publish(list.id, "list.deleted", { id: list.id });
   disconnect({ listId: list.id });
   res.json({ ok: true });
@@ -498,7 +501,9 @@ listsRouter.post("/items/:itemId/refresh", scrapeLimiter, async (req, res) => {
 listsRouter.delete("/items/:itemId", (req, res) => {
   const item = ownedItem(req, res);
   if (!item) return;
+  const pictures = savedImages({ itemId: item.id });
   db.prepare("DELETE FROM items WHERE id = ?").run(item.id);
+  removeUnusedImages(pictures);
   touchList(item.list_id);
   publish(item.list_id, "item.deleted", { id: item.id });
   res.json({ ok: true });

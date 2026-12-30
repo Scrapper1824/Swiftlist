@@ -4,6 +4,7 @@ import { requireAdmin } from "../auth.js";
 import { config } from "../config.js";
 import { db, setSetting, signupsOpen, type User } from "../db.js";
 import { disconnect } from "../events.js";
+import { removeUnusedImages, savedImages } from "../images.js";
 import { browserStatus } from "../scraper/browser.js";
 import { checkForUpdates, UPDATE_EXIT_CODE } from "../updater.js";
 
@@ -85,8 +86,11 @@ adminRouter.delete("/admin/users/:id", requireAdmin, (req, res) => {
   const t = targetUser(String(req.params.id), req.user!.id);
   if (!t.user) return void res.status(t.error?.startsWith("That") ? 404 : 403).json({ error: t.error });
   const lists = listIds(t.user.id);
+  const pictures = savedImages({ userId: t.user.id });
   db.prepare("DELETE FROM users WHERE id = ?").run(t.user.id);
+  removeUnusedImages(pictures);
   for (const l of lists) disconnect({ listId: l });
+  disconnect({ userId: t.user.id });
   console.log(`[swiftlist] ${req.user!.email} deleted ${t.user.email}`);
   res.json({ ok: true });
 });

@@ -1,12 +1,12 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, CircleAlert, Crown, Download, GitCommitHorizontal, Power, RefreshCw, Sparkles, Trash2, UserPlus } from "lucide-react";
-import { useEffect, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, Navigate } from "react-router-dom";
 import { toast } from "sonner";
 import { AppShell, Avatar, PageFade, PageHead } from "../components/AppShell";
 import { Fox } from "../components/Fox";
-import { Button, IconButton, Pill } from "../components/ui";
-import { api, type UpdateInfo } from "../lib/api";
+import { Button, Field, IconButton, Input, Pill } from "../components/ui";
+import { api, type LegalDetails, type UpdateInfo } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { timeAgo } from "../lib/format";
 import { setCachedUpdate } from "../lib/updates";
@@ -138,6 +138,54 @@ function SignupsCard() {
         {l.maxUsers ? `, and ${l.maxUsers.toLocaleString()} accounts in total` : ""}. You aren't limited. Change these with the LIMIT_ settings in .env.
       </p>
     </section>
+  );
+}
+
+/** Who runs the site and how to reach them. The privacy policy, terms and copyright pages show this to everyone. */
+function LegalCard() {
+  const [d, setD] = useState<LegalDetails | null>(null);
+  const [saved, setSaved] = useState<LegalDetails | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api<LegalDetails>("/admin/legal").then((r) => { setD(r); setSaved(r); }).catch(() => {});
+  }, []);
+  if (!d || !saved) return null;
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const r = await api<LegalDetails>("/admin/legal", { method: "PUT", body: d });
+      setD(r);
+      setSaved(r);
+      toast.success("Saved. The legal pages show it now.");
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const set = (k: keyof LegalDetails) => (e: React.ChangeEvent<HTMLInputElement>) => setD({ ...d, [k]: e.target.value });
+  const missing = [!saved.operatorName && "your name", !saved.contactEmail && "a contact email", !saved.location && "where you are"].filter(Boolean);
+  const link = "text-accent-hi hover:underline";
+  return (
+    <form onSubmit={save} className="card space-y-3.5 p-5">
+      <div>
+        <h2 className="text-[14px] font-semibold">Legal pages</h2>
+        <p className="mt-1 text-sm leading-relaxed text-muted">
+          Your <Link to="/privacy" className={link}>Privacy Policy</Link>, <Link to="/terms" className={link}>Terms</Link> and <Link to="/copyright" className={link}>Copyright</Link> pages
+          show these details to everyone, so only enter what you're happy to make public.
+        </p>
+      </div>
+      {missing.length > 0 && (
+        <p className={note}><CircleAlert className="mt-0.5 size-4 shrink-0 text-accent" /><span>The legal pages aren't complete yet. Still missing: {missing.join(", ")}.</span></p>
+      )}
+      <Field label="Who runs this site" hint="Your name or business name"><Input value={d.operatorName} onChange={set("operatorName")} maxLength={100} /></Field>
+      <Field label="Contact email" hint="For privacy, legal and problem reports"><Input type="email" value={d.contactEmail} onChange={set("contactEmail")} maxLength={200} /></Field>
+      <Field label="State and country" hint="Whose laws apply, and where the server is"><Input value={d.location} onChange={set("location")} maxLength={100} placeholder="Ohio, USA" /></Field>
+      <Field label="Mailing address" hint="Optional, for copyright notices"><Input value={d.postalAddress} onChange={set("postalAddress")} maxLength={300} /></Field>
+      <Field label="Phone" hint="Optional, for copyright notices"><Input type="tel" value={d.phone} onChange={set("phone")} maxLength={40} /></Field>
+      <Button type="submit" loading={busy}>Save</Button>
+    </form>
   );
 }
 
@@ -278,6 +326,8 @@ export function AdminPage() {
           <BrowserCard />
 
           <SignupsCard />
+
+          <LegalCard />
 
           <section className="card p-5">
             <h2 className="text-[14px] font-semibold">People</h2>

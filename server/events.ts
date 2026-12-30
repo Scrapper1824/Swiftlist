@@ -54,10 +54,11 @@ export function subscribe(client: Client) {
   });
 }
 
-/** Ends live streams opened through a share link (when it is revoked) or for a whole list (when it is deleted). */
-export function disconnect(match: { shareId?: string; listId?: string }) {
+/** Ends live streams opened through a share link (when it is revoked) for a whole list (when it is deleted) or by a person (when their account is deleted). */
+export function disconnect(match: { shareId?: string; listId?: string; userId?: string }) {
   for (const c of clients) {
-    if ((match.shareId && c.shareId === match.shareId) || (match.listId && c.listId === match.listId)) c.res.end();
+    if ((match.shareId && c.shareId === match.shareId) || (match.listId && c.listId === match.listId)
+      || (match.userId && c.userId === match.userId)) c.res.end();
   }
 }
 

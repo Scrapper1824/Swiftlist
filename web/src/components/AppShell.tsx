@@ -7,7 +7,9 @@ import { useAuth } from "../lib/auth";
 import { getTheme, setTheme, type Theme } from "../lib/theme";
 import { useUpdateAvailable } from "../lib/updates";
 import { Wordmark } from "./Fox";
-import { ctl, Pill } from "./ui";
+import { api, type User } from "../lib/api";
+import { LegalLinks } from "./LegalLinks";
+import { Button, ctl, Pill } from "./ui";
 
 export function ThemeSwitch() {
   const [theme, set] = useState<Theme>(getTheme());
@@ -98,6 +100,31 @@ function UserMenu() {
   );
 }
 
+/** Asks people who joined before the current terms to agree to them. They can keep reading (and leave) without agreeing. */
+function TermsNotice() {
+  const { setUser } = useAuth();
+  const [busy, setBusy] = useState(false);
+  async function agree() {
+    setBusy(true);
+    try {
+      setUser((await api<{ user: User }>("/me/terms", { body: {} })).user);
+    } catch (e) {
+      toast.error((e as Error).message);
+      setBusy(false);
+    }
+  }
+  const link = "font-medium text-accent-hi hover:underline";
+  return (
+    <section aria-label="Updated terms" className="card mb-6 flex flex-wrap items-center justify-between gap-3 p-3.5 pl-4">
+      <p className="min-w-0 flex-1 basis-64 text-sm leading-relaxed text-muted">
+        Swiftlist has new <Link to="/terms" className={link}>Terms</Link> and a new <Link to="/privacy" className={link}>Privacy Policy</Link>.
+        By pressing the button you confirm you're 13 or older and agree to the Terms. If you don't agree, you can delete your account in <Link to="/settings" className={link}>Settings</Link>.
+      </p>
+      <Button size="sm" onClick={agree} loading={busy}>I agree</Button>
+    </section>
+  );
+}
+
 /**
  * The page frame: a black canvas with one floating panel. The header is a
  * frosted bar pinned to the top of the panel, and content scrolls under it.
@@ -108,7 +135,7 @@ export function AppShell({ children, right }: { children: ReactNode; right?: Rea
     <div className="min-h-dvh bg-canvas p-2">
       {/* Keeps the canvas gutter above the header while the page scrolls. */}
       <div className="fixed inset-x-0 top-0 z-30 h-2 bg-canvas" aria-hidden="true" />
-      <div className="panel relative min-h-[calc(100dvh-16px)]">
+      <div className="panel relative flex min-h-[calc(100dvh-16px)] flex-col">
         <header className="sticky top-2 z-30">
           {/* The glass is its own layer: a frosted parent would stop the menu below from blurring the page. */}
           <div className="glass-bar absolute inset-0 rounded-t-panel" aria-hidden="true" />
@@ -122,7 +149,11 @@ export function AppShell({ children, right }: { children: ReactNode; right?: Rea
             </div>
           </div>
         </header>
-        <main className="mx-auto max-w-6xl px-4 pb-[max(4rem,env(safe-area-inset-bottom))] pt-6 sm:px-6 sm:pt-8">{children}</main>
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-12 pt-6 sm:px-6 sm:pt-8">
+          {user?.needsTerms && <TermsNotice />}
+          {children}
+        </main>
+        <footer className="mx-auto w-full max-w-6xl px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6"><LegalLinks /></footer>
       </div>
     </div>
   );
